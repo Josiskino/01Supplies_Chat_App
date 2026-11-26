@@ -58,6 +58,11 @@ const _nativeChannel = MethodChannel('01calls/native');
 
 class HostCallSessionStorage implements SessionStorage {
   static const storage = FlutterSecureStorage(
+    // An unreadable store (keys lost after a reinstall or a backup restore)
+    // made every read throw, so the calls session never opened and the device
+    // never registered for incoming calls. It only holds data the app
+    // recreates (calls session, device id), so reset it instead.
+    aOptions: AndroidOptions(resetOnError: true),
     iOptions: IOSOptions(
       accountName: '01supplies.chat.support',
       accessibility: KeychainAccessibility.first_unlock_this_device,
@@ -83,9 +88,16 @@ class HostCallSessionStorage implements SessionStorage {
   );
   @override
   Future<void> clear() => storage.delete(key: key);
+
+  /// Ids the calls server accepts; anything else (an empty value left by a
+  /// reset store) was rejected as `invalid_request` on every exchange.
+  static final _validDeviceId = RegExp(r'^[a-zA-Z0-9:_-]{1,128}$');
+
   static Future<String> deviceId() async {
     const key = '01supplies.chat.support_device';
-    final id = await storage.read(key: key) ?? const Uuid().v4();
+    final stored = await storage.read(key: key);
+    if (stored != null && _validDeviceId.hasMatch(stored)) return stored;
+    final id = const Uuid().v4();
     await storage.write(key: key, value: id);
     return id;
   }
