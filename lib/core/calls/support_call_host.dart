@@ -262,7 +262,33 @@ class _HostDependencies {
   late final ApplicationCallAuthRepository auth;
   StreamSubscription<String>? tokens;
   StreamSubscription<RemoteMessage>? messages;
-  Future<void> register(String identity) async {
+
+  /// Registration in flight: concurrent callers (every calls-session refresh
+  /// re-registers) share it instead of flooding the server.
+  Future<void>? _registering;
+
+  /// Last FCM token sent, with its account, so an unchanged token is never
+  /// re-sent. Cleared on unregister: the server forgets the device.
+  String? _sentFcm;
+
+  Future<void> register(String identity) {
+    final pending = _registering;
+    if (pending != null) return pending;
+    final work = _register(identity);
+    _registering = work;
+    return work.whenComplete(() {
+      if (identical(_registering, work)) _registering = null;
+    });
+  }
+
+  Future<void> _sendFcm(String identity, String device, String token) async {
+    final key = '$identity|$token';
+    if (_sentFcm == key) return;
+    await source.client.calls.registerDevice(device, token, 'fcm', false);
+    _sentFcm = key;
+  }
+
+  Future<void> _register(String identity) async {
     if (!(Platform.isAndroid || Platform.isIOS)) return;
     await HostCallSessionStorage.storage.write(key: 'support_url', value: _url);
     // Background handler registration is implemented by the Android plugin.
@@ -276,15 +302,11 @@ class _HostDependencies {
     if (Platform.isAndroid) {
       await FirebaseMessaging.instance.requestPermission();
       final token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        await source.client.calls.registerDevice(device, token, 'fcm', false);
-      }
+      if (token != null) await _sendFcm(identity, device, token);
+      // A new token (reinstall, data cleared, FCM rotation) must reach the
+      // server at once: until then every incoming call goes to a dead token.
       tokens ??= FirebaseMessaging.instance.onTokenRefresh.listen((token) {
-        unawaited(
-          source.client.calls
-              .registerDevice(device, token, 'fcm', false)
-              .catchError((Object _) {}),
-        );
+        unawaited(_sendFcm(identity, device, token).catchError((Object _) {}));
       });
       messages ??= FirebaseMessaging.onMessage.listen((message) {
         unawaited(supportCallBackgroundPush(message.data));
@@ -332,12 +354,7 @@ class _HostDependencies {
     if (token is String &&
         token.isNotEmpty &&
         _sentAppleTokens['apns'] != token) {
-      await source.client.calls.registerDevice(
-        device,
-        token,
-        'apns',
-        sandbox,
-      );
+      await source.client.calls.registerDevice(device, token, 'apns', sandbox);
       _sentAppleTokens['apns'] = token;
     }
   }
@@ -354,6 +371,7 @@ class _HostDependencies {
     messages = null;
     // The server forgets the device below: the next login must re-send.
     _sentAppleTokens.clear();
+    _sentFcm = null;
     try {
       final device = await HostCallSessionStorage.deviceId();
       await source.client.calls.unregisterDevice(device);
@@ -404,7 +422,9 @@ class _HostCallsSignOut implements CallsSignOut {
   @override
   Future<void> run() async {
     try {
-      await _ref.read(supportCallControllerProvider.notifier).logout();
+      await _ref
+          .read(supportCallControllerProvider.notifier)
+          .logout(reason: 'signed_out');
     } finally {
       await HostCallSessionStorage().clear();
     }
@@ -487,12 +507,27 @@ class _SupportCallLifecycleState extends ConsumerState<_SupportCallLifecycle>
   void didUpdateWidget(covariant _SupportCallLifecycle oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.userId != widget.userId) {
+      final previous = oldWidget.userId;
       Future.microtask(() async {
-        if (oldWidget.userId != null) {
+        if (previous != null) {
+          if (widget.userId == null) {
+            // A user briefly missing (profile reload, token refresh) must
+            // not end the calls session: that logout declines a call being
+            // answered and unregisters the push devices.
+            await Future<void>.delayed(const Duration(seconds: 5));
+            if (!mounted) return;
+            if (widget.userId == previous) return;
+          }
           // Explicit sign-out already ran this before clearing the main
           // session; this covers expired sessions and account switches.
           // Logout needs the stored calls session, so clear it afterwards.
-          await ref.read(supportCallControllerProvider.notifier).logout();
+          await ref
+              .read(supportCallControllerProvider.notifier)
+              .logout(
+                reason: widget.userId == null
+                    ? 'session_lost'
+                    : 'account_changed',
+              );
           await HostCallSessionStorage().clear();
         }
         await _sync();
