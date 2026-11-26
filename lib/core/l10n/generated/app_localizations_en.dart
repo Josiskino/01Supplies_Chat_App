@@ -609,4 +609,76 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get voiceNotePosition => 'Voice note position';
+
+  @override
+  String get chatLocationTitle => 'Location';
+
+  @override
+  String get chatLocationSharedTitle => 'Shared location';
+
+  @override
+  String get chatLocationLatitude => 'Latitude';
+
+  @override
+  String get chatLocationLongitude => 'Longitude';
+
+  @override
+  String get chatLocationCopy => 'Copy';
+
+  @override
+  String get chatLocationCopied => 'Copied';
+
+  @override
+  String get chatLocationCopyCoordinates => 'Copy coordinates';
+
+  @override
+  String get chatLocationOpenInMaps => 'Open in Maps';
+
+  @override
+  String get chatLocationOpenFailed => 'No map app could be opened';
+
+  @override
+  String get chatLocationMoreActions => 'More actions';
+
+  @override
+  String get chatShareLocation => 'Send my location';
+
+  @override
+  String get chatShareLocationHint => 'Share your current location';
+
+  @override
+  String get chatLocationLocating => 'Getting your location…';
+
+  @override
+  String get chatLocationConfirmTitle => 'Send your location?';
+
+  @override
+  String chatLocationConfirmBody(int meters) {
+    return 'Your current location (accuracy ±$meters m) will be shared in this conversation.';
+  }
+
+  @override
+  String get chatLocationSend => 'Send';
+
+  @override
+  String get chatLocationPermissionDenied =>
+      'Allow location access to share it.';
+
+  @override
+  String get chatLocationPermissionDeniedForever =>
+      'Location access is blocked. Enable it in settings.';
+
+  @override
+  String get chatLocationServiceDisabled =>
+      'Location services are off. Turn them on to share your location.';
+
+  @override
+  String get chatLocationUnavailable =>
+      'Couldn\'t get your location. Try again.';
+
+  @override
+  String get chatLocationPreview => '📍 Position';
+
+  @override
+  String get chatLocationOpenSettings => 'Settings';
 }

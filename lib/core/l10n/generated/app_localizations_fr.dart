@@ -616,4 +616,77 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get voiceNotePosition => 'Position dans la note vocale';
+
+  @override
+  String get chatLocationTitle => 'Position';
+
+  @override
+  String get chatLocationSharedTitle => 'Position partagée';
+
+  @override
+  String get chatLocationLatitude => 'Latitude';
+
+  @override
+  String get chatLocationLongitude => 'Longitude';
+
+  @override
+  String get chatLocationCopy => 'Copier';
+
+  @override
+  String get chatLocationCopied => 'Copié';
+
+  @override
+  String get chatLocationCopyCoordinates => 'Copier les coordonnées';
+
+  @override
+  String get chatLocationOpenInMaps => 'Ouvrir dans Maps';
+
+  @override
+  String get chatLocationOpenFailed =>
+      'Aucune application de cartes n\'a pu s\'ouvrir';
+
+  @override
+  String get chatLocationMoreActions => 'Plus d\'actions';
+
+  @override
+  String get chatShareLocation => 'Envoyer ma position';
+
+  @override
+  String get chatShareLocationHint => 'Partager votre position actuelle';
+
+  @override
+  String get chatLocationLocating => 'Localisation en cours…';
+
+  @override
+  String get chatLocationConfirmTitle => 'Envoyer votre position ?';
+
+  @override
+  String chatLocationConfirmBody(int meters) {
+    return 'Votre position actuelle (précision ±$meters m) sera partagée dans cette conversation.';
+  }
+
+  @override
+  String get chatLocationSend => 'Envoyer';
+
+  @override
+  String get chatLocationPermissionDenied =>
+      'Autorisez l\'accès à la position pour la partager.';
+
+  @override
+  String get chatLocationPermissionDeniedForever =>
+      'L\'accès à la position est bloqué. Activez-le dans les réglages.';
+
+  @override
+  String get chatLocationServiceDisabled =>
+      'La localisation est désactivée. Activez-la pour partager votre position.';
+
+  @override
+  String get chatLocationUnavailable =>
+      'Impossible d\'obtenir votre position. Réessayez.';
+
+  @override
+  String get chatLocationPreview => '📍 Position';
+
+  @override
+  String get chatLocationOpenSettings => 'Réglages';
 }

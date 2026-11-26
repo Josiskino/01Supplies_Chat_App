@@ -27,6 +27,7 @@ class MessageComposer extends ConsumerStatefulWidget {
     this.onRecordVoice,
     this.onPickImages,
     this.onPickDocument,
+    this.onShareLocation,
     this.onTyping,
     this.initialText = '',
     this.onDraftChanged,
@@ -53,6 +54,10 @@ class MessageComposer extends ConsumerStatefulWidget {
 
   /// Sends a document (PDF, Office file…) chosen in the file picker.
   final ValueChanged<XFile>? onPickDocument;
+
+  /// "Send my location" entry of the attachment sheet; null hides it (the
+  /// platform cannot locate the device).
+  final VoidCallback? onShareLocation;
 
   @override
   ConsumerState<MessageComposer> createState() => _MessageComposerState();
@@ -157,19 +162,26 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
     final l10n = LocalizationHelper.of(context);
     final isMobile = ui.platform.isMobile;
     final canSendDocuments = widget.onPickDocument != null;
+    final shareLocation = widget.onShareLocation;
     final labels = [
       if (isMobile) ...['Photothèque', 'Prendre une photo'],
       if (!isMobile) l10n.chatAttachChooseImages,
       if (canSendDocuments)
         isMobile ? l10n.chatAttachDocument : l10n.chatAttachChooseDocument,
+      if (shareLocation != null) l10n.chatShareLocation,
     ];
+    final imageOptions = isMobile ? 2 : 1;
     final choice = await overlays.pickOption(
       context: context,
       title: 'Joindre',
       labels: labels,
     );
     if (choice == null || !context.mounted) return;
-    if (canSendDocuments && choice == labels.length - 1) {
+    if (shareLocation != null && choice == labels.length - 1) {
+      shareLocation();
+      return;
+    }
+    if (canSendDocuments && choice == imageOptions) {
       await _pickDocument(context);
       return;
     }

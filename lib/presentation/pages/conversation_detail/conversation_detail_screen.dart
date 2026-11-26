@@ -15,9 +15,12 @@ import '../../../config/theme/apple_type.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/constants/app_images.dart';
 import '../../../core/constants/app_ui_route.dart';
+import '../../../core/providers/location/location_provider.dart';
 import '../../../core/providers/media/media_provider.dart';
 import '../../../core/providers/messaging/message_provider.dart';
+import '../../../core/services/current_location_service.dart';
 import '../../../core/services/document_file_service.dart';
+import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/document_attachment_policy.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../core/utils/refresh_gate.dart';
@@ -39,6 +42,7 @@ import '../../shared/models/conversation_view_data.dart';
 import 'thread_header_name.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/conversation_online_status.dart';
+import '../../widgets/chat/chat_location_widgets.dart';
 import '../../widgets/common/context_actions_panel.dart';
 import '../../widgets/common/platform_refresh.dart';
 import 'widgets/message_composer.dart';
@@ -552,6 +556,110 @@ class _ConversationDetailScreenState
     return false;
   }
 
+  // ───────────────────────────── Location ─────────────────────────────
+
+  bool _locating = false;
+
+  /// "Send my location": locate, confirm, then send through the text path
+  /// (the location travels as a text message, see [ChatLocation]).
+  Future<void> _shareLocation() async {
+    if (_locating) return;
+    final l10n = LocalizationHelper.of(context);
+    final service = ref.read(currentLocationServiceProvider);
+    final overlays = ref.read(platformUiProvider).overlays;
+    _locating = true;
+    overlays.notify(
+      context: context,
+      message: l10n.chatLocationLocating,
+      isError: false,
+    );
+    final CurrentLocationResult result;
+    try {
+      result = await service.locate();
+    } finally {
+      _locating = false;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+
+    switch (result) {
+      case LocationFailure(:final reason):
+        _notifyLocationFailure(reason, service);
+      case LocationFound(:final location, :final accuracyMeters):
+        final accepted = await overlays.confirm(
+          context: context,
+          title: l10n.chatLocationConfirmTitle,
+          message:
+              '${l10n.chatLocationConfirmBody(accuracyMeters.round())}\n\n'
+              '${location.coordinatesText}',
+          confirmLabel: l10n.chatLocationSend,
+          cancelLabel: l10n.cancel,
+        );
+        if (accepted != true || !mounted) return;
+        await _send(location.encode());
+    }
+  }
+
+  void _notifyLocationFailure(
+    LocationFailureReason reason,
+    CurrentLocationService service,
+  ) {
+    final l10n = LocalizationHelper.of(context);
+    final message = switch (reason) {
+      LocationFailureReason.serviceDisabled => l10n.chatLocationServiceDisabled,
+      LocationFailureReason.permissionDenied =>
+        l10n.chatLocationPermissionDenied,
+      LocationFailureReason.permissionDeniedForever =>
+        l10n.chatLocationPermissionDeniedForever,
+      LocationFailureReason.unavailable => l10n.chatLocationUnavailable,
+    };
+    final canOpenSettings =
+        reason == LocationFailureReason.serviceDisabled ||
+        reason == LocationFailureReason.permissionDeniedForever;
+    if (!canOpenSettings) {
+      _notify(message);
+      return;
+    }
+    // A settings shortcut: the system no longer asks after a permanent
+    // refusal, and a disabled location service is a system switch.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: l10n.chatLocationOpenSettings,
+            onPressed: () => unawaited(service.openSettingsFor(reason)),
+          ),
+        ),
+      );
+  }
+
+  /// Tap or long press on a location card: its coordinates, copyable, and
+  /// "open in Maps". [moreActions] leads back to the regular message menu.
+  void _openLocation(ChatLocation location, {VoidCallback? moreActions}) {
+    final l10n = LocalizationHelper.of(context);
+    unawaited(
+      showChatLocationDetailsSheet(
+        context,
+        location: location,
+        strings: ChatLocationDetailsStrings(
+          title: l10n.chatLocationSharedTitle,
+          latitude: l10n.chatLocationLatitude,
+          longitude: l10n.chatLocationLongitude,
+          copy: l10n.chatLocationCopy,
+          copied: l10n.chatLocationCopied,
+          copyCoordinates: l10n.chatLocationCopyCoordinates,
+          openInMaps: l10n.chatLocationOpenInMaps,
+          openFailed: l10n.chatLocationOpenFailed,
+          moreActions: l10n.chatLocationMoreActions,
+        ),
+        onMoreActions: moreActions,
+      ),
+    );
+  }
+
   /// Actions du menu d'en-tête.
   ///
   /// L'appel n'y figure plus : l'écran existe et son design est prêt, mais rien
@@ -593,13 +701,19 @@ class _ConversationDetailScreenState
         icon: Iconsax.copy,
         sfSymbol: 'doc.on.doc',
         onPressed: () {
-          Clipboard.setData(ClipboardData(text: message.text));
+          // A location copies as "lat, lng", which any map search accepts.
+          Clipboard.setData(
+            ClipboardData(
+              text: message.location?.coordinatesText ?? message.text,
+            ),
+          );
         },
       ),
       if (message.isMine &&
           !message.isVoice &&
           !message.hasAttachments &&
-          !message.hasDocuments)
+          !message.hasDocuments &&
+          message.location == null)
         PlatformMenuAction(
           label: 'Modifier',
           icon: Iconsax.edit_2,
@@ -892,6 +1006,10 @@ class _ConversationDetailScreenState
               onTyping: _typingChanged,
               onPickImages: _sendImages,
               onPickDocument: _sendDocument,
+              onShareLocation:
+                  ref.read(currentLocationServiceProvider).isAvailable
+                  ? _shareLocation
+                  : null,
               placeholder: 'Écrire un message…',
               replyTo: _replyTo,
               onCancelReply: () => setState(() => _replyTo = null),
@@ -944,8 +1062,32 @@ class _ConversationDetailScreenState
     // être montée qu'à un seul endroit. Passer ce même widget au panneau
     // d'actions la dupliquait, et la mise en page partait en contraintes
     // infinies.
+    final canShowActions =
+        !message.isTyping &&
+        message.status != MessageStatus.sending &&
+        message.status != MessageStatus.failed;
+    void showActions() => showContextActions(
+      context: context,
+      // L'exemplaire sans clé : le panneau en affiche une copie.
+      preview: ChatBubble(
+        message: message,
+        isFirstOfGroup: position.isFirst,
+        isLastOfGroup: position.isLast,
+        showAuthorAlways: true,
+        avatarTappable: false,
+      ),
+      alignEnd: message.isOutgoing,
+      selectedReaction: message.reaction,
+      actions: _messageActions(context, message),
+      onReact: (emoji) => _react(message, emoji),
+    );
+
     final bubble = ChatBubble(
       message: message,
+      onOpenLocation: (location) => _openLocation(
+        location,
+        moreActions: canShowActions ? showActions : null,
+      ),
       isFirstOfGroup: position.isFirst,
       isLastOfGroup: position.isLast,
       showStatus: index == _lastSentOf(messages),
@@ -1001,24 +1143,7 @@ class _ConversationDetailScreenState
 
     return SwipeToReply(
       onReply: () => _startReply(message),
-      child: GestureDetector(
-        onLongPress: () => showContextActions(
-          context: context,
-          // L'exemplaire sans clé : le panneau en affiche une copie.
-          preview: ChatBubble(
-            message: message,
-            isFirstOfGroup: position.isFirst,
-            isLastOfGroup: position.isLast,
-            showAuthorAlways: true,
-            avatarTappable: false,
-          ),
-          alignEnd: message.isOutgoing,
-          selectedReaction: message.reaction,
-          actions: _messageActions(context, message),
-          onReact: (emoji) => _react(message, emoji),
-        ),
-        child: keyed,
-      ),
+      child: GestureDetector(onLongPress: showActions, child: keyed),
     );
   }
 

@@ -14,6 +14,7 @@ import '../providers/realtime/realtime_provider.dart';
 import '../providers/auth/auth_status_provider.dart';
 import '../auth/auth_gate.dart';
 import '../utils/app_logger.dart';
+import '../utils/chat_location_message.dart';
 import 'pusher_service.dart';
 
 class ConversationRealtimeEvent {
@@ -448,7 +449,9 @@ class MessageEventsService with WidgetsBindingObserver {
       IncomingMessage(
         conversationId: id,
         author: author.isEmpty ? 'Nouveau message' : author,
-        preview: content.isNotEmpty
+        preview: ChatLocation.isLocationMessage(content)
+            ? '${ChatLocation.marker} ${ChatLocation.label}'
+            : content.isNotEmpty
             ? content
             : switch (data['type']) {
                 'audio' => '🎤 Note vocale',

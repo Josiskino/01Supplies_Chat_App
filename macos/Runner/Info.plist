@@ -35,6 +35,10 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Partager votre position dans une discussion.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Partager votre position dans une discussion.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Enregistrer une note vocale dans une discussion.</string>
 </dict>

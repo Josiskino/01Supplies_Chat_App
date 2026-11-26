@@ -252,7 +252,13 @@
   "chatDocumentStorageFailed": "The file could not be saved on this device.",
   "chatDocumentSaved": "Copy saved.",
   "profilePhotoViewLabel": "View {name}'s profile photo",
-  "@profilePhotoViewLabel": {"placeholders": {"name": {"type": "String"}}},
+  "@profilePhotoViewLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "profilePhotoUnavailable": "Photo unavailable",
   "profilePhotoRoleDriver": "Driver",
   "profilePhotoRoleClient": "Customer",
@@ -273,5 +279,27 @@
   "chatFileSizeBytes": "B",
   "chatFileSizeKb": "KB",
   "chatFileSizeMb": "MB",
-  "voiceNotePosition": "Voice note position"
+  "voiceNotePosition": "Voice note position",
+  "chatLocationTitle": "Location",
+  "chatLocationSharedTitle": "Shared location",
+  "chatLocationLatitude": "Latitude",
+  "chatLocationLongitude": "Longitude",
+  "chatLocationCopy": "Copy",
+  "chatLocationCopied": "Copied",
+  "chatLocationCopyCoordinates": "Copy coordinates",
+  "chatLocationOpenInMaps": "Open in Maps",
+  "chatLocationOpenFailed": "No map app could be opened",
+  "chatLocationMoreActions": "More actions",
+  "chatShareLocation": "Send my location",
+  "chatShareLocationHint": "Share your current location",
+  "chatLocationLocating": "Getting your location…",
+  "chatLocationConfirmTitle": "Send your location?",
+  "chatLocationConfirmBody": "Your current location (accuracy ±{meters} m) will be shared in this conversation.",
+  "chatLocationSend": "Send",
+  "chatLocationPermissionDenied": "Allow location access to share it.",
+  "chatLocationPermissionDeniedForever": "Location access is blocked. Enable it in settings.",
+  "chatLocationServiceDisabled": "Location services are off. Turn them on to share your location.",
+  "chatLocationUnavailable": "Couldn't get your location. Try again.",
+  "chatLocationPreview": "📍 Position",
+  "chatLocationOpenSettings": "Settings"
 }
