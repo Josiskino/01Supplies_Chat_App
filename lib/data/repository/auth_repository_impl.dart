@@ -61,13 +61,15 @@ class AuthRepositoryImpl extends BaseRepository implements AuthRepository {
   /// **rien** sur l'appareil : un client éconduit ne doit pas repartir avec un
   /// jeton valide en mémoire locale.
   Future<void> persist(AuthSessionEntity session) async {
-    await SharedPreferencesHelper.setValue(
-      StorageKeys.token,
-      session.accessToken.token,
-    );
+    // Refresh token first, like the interceptor: it is the one that keeps the
+    // session alive.
     await SharedPreferencesHelper.setValue(
       StorageKeys.refreshToken,
       session.refreshToken.token,
+    );
+    await SharedPreferencesHelper.setValue(
+      StorageKeys.token,
+      session.accessToken.token,
     );
     final expires = session.accessToken.expiresAt;
     if (expires != null) {
@@ -75,6 +77,9 @@ class AuthRepositoryImpl extends BaseRepository implements AuthRepository {
         StorageKeys.tokenExpires,
         expires.toIso8601String(),
       );
+    } else {
+      // A previous session's expiry would make the new token look expired.
+      await SharedPreferencesHelper.deleteValue(StorageKeys.tokenExpires);
     }
     await SharedPreferencesHelper.setValue(
       StorageKeys.userProfile,

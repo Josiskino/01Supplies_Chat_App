@@ -19,6 +19,7 @@ import '../constants/app_ui_route.dart';
 import '../platform/app_platform.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../providers/auth/auth_provider.dart';
+import '../services/auth_interceptor.dart';
 import '../utils/app_logger.dart';
 import 'agent_calls.dart';
 import 'calls_sign_out.dart';
@@ -111,6 +112,9 @@ ServerpodCallDataSource _backgroundSource(StoredSession session) {
     storage: HostCallSessionStorage(),
     host: _host,
     deviceId: HostCallSessionStorage.deviceId,
+    // Background isolate: read the token the main isolate stored, never
+    // refresh here. The refresh token rotates on every refresh, so a second
+    // refresher would invalidate the main isolate's session.
     accessToken: () async {
       final preferences = await SharedPreferences.getInstance();
       await preferences.reload();
@@ -252,12 +256,9 @@ class _HostDependencies {
       storage: HostCallSessionStorage(),
       host: _host,
       deviceId: HostCallSessionStorage.deviceId,
-      accessToken: () async {
-        final preferences = await SharedPreferences.getInstance();
-        await preferences.reload();
-        final token = preferences.getString('token') ?? '';
-        return token.isEmpty ? null : token;
-      },
+      // Main isolate: the token is refreshed first when it is about to
+      // expire, so the calls exchange never forwards a dead token.
+      accessToken: AuthInterceptor.freshAccessToken,
       // Availability is the agent's own choice, persisted server-side; a
       // token refresh only re-registers the push device.
       onRefreshed: () async {
