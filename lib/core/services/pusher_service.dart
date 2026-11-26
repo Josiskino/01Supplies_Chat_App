@@ -20,9 +20,25 @@ class PusherService {
   PusherService({
     PusherTransport Function()? transportFactory,
     this.retryDelay = const Duration(seconds: 2),
+    this.subscribeRetryDelay = const Duration(seconds: 2),
+    this.subscribeAckTimeout = const Duration(seconds: 10),
+    this.maxSubscribeAttempts = 4,
   }) : _transportFactory = transportFactory ?? WebSocketPusherTransport.new;
   final PusherTransport Function() _transportFactory;
   final Duration retryDelay;
+
+  /// First delay before a failed channel subscription is attempted again;
+  /// doubled on each further attempt of the same connection.
+  final Duration subscribeRetryDelay;
+
+  /// How long a `pusher:subscribe` may wait for its acknowledgement before the
+  /// channel is considered failed. Pusher reports a rejected signature as a
+  /// `pusher:error` without the channel name, so silence is the only signal.
+  final Duration subscribeAckTimeout;
+
+  /// Attempts per channel and per connection before giving up until the next
+  /// reconnect or [ensureAlive].
+  final int maxSubscribeAttempts;
   final _logger = AppLogger();
   final _states = StreamController<RealtimeConnectionState>.broadcast(
     sync: true,
@@ -34,6 +50,9 @@ class PusherService {
   final Map<String, Map<String, Set<PusherEventHandler>>> _handlers = {};
   final Set<String> _subscribed = {};
   final Set<String> _subscribing = {};
+  final Map<String, Timer> _subscribeRetries = {};
+  final Map<String, Timer> _subscribeAcks = {};
+  final Map<String, int> _subscribeAttempts = {};
   PusherTransport? _transport;
   StreamSubscription<Object>? _subscription;
   Timer? _retry;
@@ -148,6 +167,7 @@ class PusherService {
     _socketId = null;
     _subscribed.clear();
     _subscribing.clear();
+    _clearSubscribeRetries();
     _heartbeat?.cancel();
     _handshakeTimeout?.cancel();
     _pongTimeout?.cancel();
@@ -176,8 +196,9 @@ class PusherService {
   /// to 120 s, then a 30 s pong wait) would notice it minutes later, leaving
   /// the inbox and the open thread silent in the meantime.
   ///
-  /// - connected: sends a `pusher:ping` and reconnects at once when no pong
-  ///   arrives within [probeTimeout];
+  /// - connected: subscribes again every channel whose subscription failed or
+  ///   was given up, then sends a `pusher:ping` and reconnects at once when no
+  ///   pong arrives within [probeTimeout];
   /// - reconnecting: skips the remaining back-off delay.
   void ensureAlive({Duration probeTimeout = const Duration(seconds: 5)}) {
     if (!_wanted) {
@@ -185,6 +206,7 @@ class PusherService {
     }
     switch (_state) {
       case RealtimeConnectionState.connected:
+        _rearmSubscriptions();
         if (_probing) {
           return;
         }
@@ -282,6 +304,14 @@ class PusherService {
     if (event == 'pusher_internal:subscription_succeeded') {
       _subscribing.remove(channel);
       _subscribed.add(channel);
+      _subscribeAcks.remove(channel)?.cancel();
+      _subscribeRetries.remove(channel)?.cancel();
+      _subscribeAttempts.remove(channel);
+    } else if (event == 'pusher:subscription_error') {
+      _logger.warning('Subscription to $channel refused', feature: 'Pusher');
+      _subscribeAcks.remove(channel)?.cancel();
+      _subscribing.remove(channel);
+      _retrySubscribe(channel, epoch);
     }
     final callbacks = _handlers[channel]?[event]?.toList() ?? [];
     for (final handler in callbacks) {
@@ -306,6 +336,7 @@ class PusherService {
         !_subscribing.add(channel)) {
       return;
     }
+    _subscribeRetries.remove(channel)?.cancel();
     try {
       Map<String, dynamic> auth = {};
       if (channel.startsWith('private-') || channel.startsWith('presence-')) {
@@ -315,20 +346,96 @@ class PusherService {
         }
         auth = signed;
       }
-      if (epoch != _epoch || !_wanted || !_handlers.containsKey(channel)) {
+      if (epoch != _epoch ||
+          !_wanted ||
+          !_handlers.containsKey(channel) ||
+          _subscribed.contains(channel)) {
         return;
       }
       _send({
         'event': 'pusher:subscribe',
         'data': {'channel': channel, ...auth},
       });
+      _subscribeAcks.remove(channel)?.cancel();
+      _subscribeAcks[channel] = Timer(subscribeAckTimeout, () {
+        _subscribeAcks.remove(channel);
+        if (epoch != _epoch || _subscribed.contains(channel)) {
+          return;
+        }
+        _logger.warning(
+          'Subscription to $channel not acknowledged',
+          feature: 'Pusher',
+        );
+        _subscribing.remove(channel);
+        _retrySubscribe(channel, epoch);
+      });
     } catch (_) {
       if (epoch == _epoch) {
         _subscribing.remove(channel);
-        // A failed authorization is retried only on explicit rebinding or a
-        // reconnect, avoiding infinite retries for revoked support access.
+        // The authorization request often fails right after an iOS resume:
+        // every channel is authorized again at once while the network and the
+        // access token are still coming back. Without a retry the channel
+        // stayed silent for the whole life of the connection.
+        _retrySubscribe(channel, epoch);
       }
     }
+  }
+
+  /// Schedules another subscription attempt with exponential back-off,
+  /// bounded by [maxSubscribeAttempts] per connection so a revoked access
+  /// does not retry forever. [ensureAlive] and a reconnect rearm it.
+  void _retrySubscribe(String channel, int epoch) {
+    if (epoch != _epoch ||
+        !_wanted ||
+        !_handlers.containsKey(channel) ||
+        _subscribeRetries.containsKey(channel)) {
+      return;
+    }
+    final attempts = _subscribeAttempts[channel] ?? 0;
+    if (attempts >= maxSubscribeAttempts) {
+      _logger.warning(
+        'Subscription to $channel given up until the next resume',
+        feature: 'Pusher',
+      );
+      return;
+    }
+    _subscribeAttempts[channel] = attempts + 1;
+    _subscribeRetries[channel] = Timer(
+      subscribeRetryDelay * (1 << attempts),
+      () {
+        _subscribeRetries.remove(channel);
+        if (epoch == _epoch && isConnected) {
+          unawaited(_subscribe(channel, epoch));
+        }
+      },
+    );
+  }
+
+  /// Gives every unconfirmed channel a fresh set of attempts, now.
+  void _rearmSubscriptions() {
+    final epoch = _epoch;
+    _subscribeAttempts.clear();
+    for (final timer in _subscribeRetries.values) {
+      timer.cancel();
+    }
+    _subscribeRetries.clear();
+    for (final name in _handlers.keys.toList()) {
+      if (!_subscribed.contains(name) && !_subscribing.contains(name)) {
+        unawaited(_subscribe(name, epoch));
+      }
+    }
+  }
+
+  void _clearSubscribeRetries() {
+    for (final timer in [
+      ..._subscribeRetries.values,
+      ..._subscribeAcks.values,
+    ]) {
+      timer.cancel();
+    }
+    _subscribeRetries.clear();
+    _subscribeAcks.clear();
+    _subscribeAttempts.clear();
   }
 
   Future<void> bindEvent({
@@ -366,6 +473,9 @@ class PusherService {
       _handlers.remove(channelName);
       _subscribed.remove(channelName);
       _subscribing.remove(channelName);
+      _subscribeRetries.remove(channelName)?.cancel();
+      _subscribeAcks.remove(channelName)?.cancel();
+      _subscribeAttempts.remove(channelName);
       if (isConnected) {
         _send({
           'event': 'pusher:unsubscribe',
@@ -404,6 +514,7 @@ class PusherService {
     _handlers.clear();
     _subscribed.clear();
     _subscribing.clear();
+    _clearSubscribeRetries();
     final subscription = _subscription;
     _subscription = null;
     final transport = _transport;

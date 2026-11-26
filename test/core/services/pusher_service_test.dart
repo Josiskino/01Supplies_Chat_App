@@ -310,4 +310,103 @@ void main() {
       expect(transport.sent, isEmpty);
     });
   });
+
+  group('channel subscription retries', () {
+    Future<(FakeTransport, PusherService)> withAuthorizer(
+      Future<Map<String, dynamic>?> Function() authorize, {
+      int maxAttempts = 4,
+    }) async {
+      final transport = FakeTransport();
+      final service = PusherService(
+        transportFactory: () => transport,
+        subscribeRetryDelay: const Duration(milliseconds: 5),
+        subscribeAckTimeout: const Duration(milliseconds: 30),
+        maxSubscribeAttempts: maxAttempts,
+      );
+      await service.bindEvent(
+        channelName: 'private-conversation-1',
+        eventName: 'message.new',
+        handler: (_) {},
+      );
+      await service.connect(
+        apiKey: 'key',
+        cluster: 'eu',
+        authorizer: (_, _) => authorize(),
+      );
+      transport.receive(
+        'pusher:connection_established',
+        jsonEncode({'socket_id': '1.1', 'activity_timeout': 120}),
+      );
+      await Future<void>.delayed(Duration.zero);
+      return (transport, service);
+    }
+
+    Iterable<Map<String, dynamic>> subscribes(FakeTransport transport) =>
+        transport.sent.where((f) => f['event'] == 'pusher:subscribe');
+
+    test('a failed authorization is retried on the same connection', () async {
+      var calls = 0;
+      final (transport, service) = await withAuthorizer(() async {
+        calls++;
+        // First call fails like a request sent right after an iOS resume.
+        return calls == 1 ? null : {'auth': 'signed'};
+      });
+      expect(subscribes(transport), isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(calls, 2);
+      expect(subscribes(transport), hasLength(1));
+      await service.disconnect();
+    });
+
+    test('an unacknowledged subscription is sent again', () async {
+      final (transport, service) = await withAuthorizer(
+        () async => {'auth': 'signed'},
+      );
+      expect(subscribes(transport), hasLength(1));
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(subscribes(transport).length, greaterThanOrEqualTo(2));
+      transport.receive(
+        'pusher_internal:subscription_succeeded',
+        '{}',
+        'private-conversation-1',
+      );
+      final sent = subscribes(transport).length;
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(subscribes(transport), hasLength(sent));
+      await service.disconnect();
+    });
+
+    test('gives up after the bounded attempts, resume rearms', () async {
+      var calls = 0;
+      var allow = false;
+      final (transport, service) = await withAuthorizer(() async {
+        calls++;
+        return allow ? {'auth': 'signed'} : null;
+      }, maxAttempts: 2);
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      expect(calls, 3);
+      expect(subscribes(transport), isEmpty);
+      allow = true;
+      service.ensureAlive(probeTimeout: const Duration(seconds: 1));
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 4);
+      expect(subscribes(transport), hasLength(1));
+      await service.disconnect();
+    });
+
+    test('an unbound channel is not retried', () async {
+      var calls = 0;
+      final (_, service) = await withAuthorizer(() async {
+        calls++;
+        return null;
+      });
+      await service.unbindEvent(
+        channelName: 'private-conversation-1',
+        eventName: 'message.new',
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(calls, 1);
+      await service.disconnect();
+    });
+  });
 }
