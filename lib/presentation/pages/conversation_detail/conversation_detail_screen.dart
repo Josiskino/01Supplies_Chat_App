@@ -36,6 +36,7 @@ import '../../widgets/profile_photo/tappable_avatar.dart';
 import '../../widgets/inbox/conversation_title.dart';
 import '../../shared/fixtures/conversation_fixtures.dart';
 import '../../shared/models/conversation_view_data.dart';
+import 'thread_header_name.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/conversation_online_status.dart';
 import '../../widgets/common/context_actions_panel.dart';
@@ -179,15 +180,29 @@ class _ConversationDetailScreenState
 
   /// En-tête du fil.
   ///
-  /// Le nom vient de la liste qui a poussé cet écran : le fil lui-même ne
-  /// transporte pas l'identité de l'interlocuteur, et la retrouver demanderait
-  /// un appel de plus pour une information déjà connue.
-  ConversationListItemData get _conversation => ConversationListItemData(
-    id: widget.conversationId,
-    name: widget.contactName ?? 'Conversation',
-    preview: '',
-    timeLabel: '',
-  );
+  /// The name comes from the screen that pushed it, then from the inbox
+  /// entry of this thread, then from an incoming message author (see
+  /// [resolveThreadHeaderName]): a thread opened from a notification gets
+  /// only the generic "Conversation" label.
+  ConversationListItemData get _conversation {
+    final entry = ref
+        .read(supportQueueProvider)
+        .value
+        ?.where((e) => e.conversationId == widget.conversationId)
+        .firstOrNull;
+    final thread = ref.read(threadProvider(widget.conversationId)).value;
+    return ConversationListItemData(
+      id: widget.conversationId,
+      name: resolveThreadHeaderName(
+        contactName: widget.contactName,
+        entry: entry,
+        messages: thread is ThreadMessages ? thread.messages : const [],
+        me: ref.read(currentUserIdProvider),
+      ),
+      preview: '',
+      timeLabel: '',
+    );
+  }
 
   /// Les messages reçus portent le nom de l'interlocuteur.
   ///

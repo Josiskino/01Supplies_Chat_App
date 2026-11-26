@@ -111,6 +111,9 @@ class ConversationListItemData {
           ? entry.peerRoleLabel
           : [
               isSupport ? 'Support' : 'Direct',
+              // Written to support without an order: agents must not look
+              // for one.
+              if (isSupport && entry.isGeneralSupport) 'Hors commande',
               if (entry.peerRoleLabel != null) entry.peerRoleLabel!,
             ].join(' · '),
       name: entry.title,

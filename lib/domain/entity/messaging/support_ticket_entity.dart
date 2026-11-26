@@ -198,5 +198,8 @@ class SupportTicketEntity {
   bool isTakenBySomeoneElse(String? currentUserId) =>
       !isUnclaimed && assigneeId != currentUserId;
 
-  String get authorName => author?.displayName ?? 'Client';
+  String get authorName {
+    final name = author?.displayName.trim() ?? '';
+    return name.isEmpty ? 'Client' : name;
+  }
 }

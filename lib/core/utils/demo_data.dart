@@ -78,6 +78,7 @@ abstract final class DemoData {
           assigneeName: e.assigneeName,
           isUnclaimed: e.isUnclaimed,
           orderNumber: e.orderNumber,
+          isGeneralSupport: e.isGeneralSupport,
         ),
     ];
   }
