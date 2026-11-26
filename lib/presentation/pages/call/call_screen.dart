@@ -119,6 +119,16 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                             const SizedBox(height: 16),
                             Text(
                               key: const ValueKey('call-status'),
+                              style: connected && call.isActive
+                                  ? Theme.of(
+                                      context,
+                                    ).textTheme.titleLarge?.copyWith(
+                                      color: Colors.white,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    )
+                                  : null,
                               !call.isActive
                                   ? {
                                       CallCopy.status(
@@ -226,38 +236,40 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                     ),
                   ),
                 ),
+                // Round controls, as in a phone call screen: the hang-up
+                // button stays still once the call is answered.
                 Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    spacing: 16,
-                    runSpacing: 16,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (incoming) ...[
-                        FilledButton.icon(
+                        _RoundCallButton(
+                          icon: Icons.call_end,
+                          label: l10n.incomingCallDecline,
+                          color: Colors.red,
                           onPressed: state.busy
                               ? null
                               : () => actions.reject(call!.id),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.red,
-                          ),
-                          icon: const Icon(Icons.call_end),
-                          label: Text(l10n.incomingCallDecline),
                         ),
-                        FilledButton.icon(
+                        _RoundCallButton(
+                          icon: Icons.call,
+                          label: l10n.incomingCallAccept,
+                          color: Colors.green,
                           onPressed: state.busy
                               ? null
                               : () =>
                                     acceptIncomingCall(context, ref, call!.id),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.green,
-                          ),
-                          icon: const Icon(Icons.call),
-                          label: Text(l10n.incomingCallAccept),
                         ),
                       ] else if (call != null && call.isActive) ...[
-                        if (canControl) ...[
-                          OutlinedButton.icon(
+                        if (canControl)
+                          _RoundCallButton(
+                            icon: state.muted ? Icons.mic_off : Icons.mic,
+                            label: state.muted
+                                ? l10n.callUnmute
+                                : l10n.callMute,
+                            selected: state.muted,
                             onPressed: state.busy
                                 ? null
                                 : () => ref
@@ -265,35 +277,29 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                                         supportCallControllerProvider.notifier,
                                       )
                                       .setMuted(!state.muted),
-                            icon: Icon(state.muted ? Icons.mic_off : Icons.mic),
-                            label: Text(
-                              state.muted ? l10n.callUnmute : l10n.callMute,
-                            ),
                           ),
-                          // Desktop has no earpiece to switch from.
-                          if (!AppPlatform.current.isDesktop)
-                            OutlinedButton.icon(
-                              key: const ValueKey('call-speaker'),
-                              onPressed: state.busy
-                                  ? null
-                                  : () => ref
-                                        .read(
-                                          supportCallControllerProvider
-                                              .notifier,
-                                        )
-                                        .setSpeaker(!state.speaker),
-                              icon: Icon(callRouteIcon(state)),
-                              label: Text(callRouteLabel(l10n, state)),
-                            ),
-                        ],
-                        FilledButton.icon(
+                        _RoundCallButton(
+                          icon: Icons.call_end,
+                          label: l10n.callHangUp,
+                          color: Colors.red,
+                          size: 72,
                           onPressed: state.busy ? null : () => actions.end(),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: Colors.red,
-                          ),
-                          icon: const Icon(Icons.call_end),
-                          label: Text(l10n.callHangUp),
                         ),
+                        // Desktop has no earpiece to switch from.
+                        if (canControl && !AppPlatform.current.isDesktop)
+                          _RoundCallButton(
+                            key: const ValueKey('call-speaker'),
+                            icon: callRouteIcon(state),
+                            label: callRouteLabel(l10n, state),
+                            selected: state.speaker,
+                            onPressed: state.busy
+                                ? null
+                                : () => ref
+                                      .read(
+                                        supportCallControllerProvider.notifier,
+                                      )
+                                      .setSpeaker(!state.speaker),
+                          ),
                       ],
                     ],
                   ),
@@ -308,6 +314,74 @@ class _CallScreenState extends ConsumerState<CallScreen> {
 }
 
 const _silent = AlwaysStoppedAnimation<double>(0);
+
+/// Circular call control with its label underneath; the whole column is the
+/// tap target.
+class _RoundCallButton extends StatelessWidget {
+  const _RoundCallButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.color,
+    this.selected = false,
+    this.size = 64,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final Color? color;
+  final bool selected;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = onPressed != null;
+    final background =
+        color ??
+        (selected ? Colors.white : Colors.white.withValues(alpha: 0.16));
+    final foreground = color != null || !selected ? Colors.white : Colors.black;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: label,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: onPressed,
+        customBorder: const StadiumBorder(),
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: SizedBox(
+            width: 96,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: size,
+                  height: size,
+                  decoration: BoxDecoration(
+                    color: background,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: foreground, size: size * 0.42),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 /// Speaker control icon: the current private device (Bluetooth, headset)
 /// when one is in use, otherwise the speaker / earpiece toggle.
