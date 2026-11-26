@@ -323,7 +323,13 @@
   "chatDocumentStorageFailed": "Impossible d’enregistrer le fichier sur cet appareil.",
   "chatDocumentSaved": "Copie enregistrée.",
   "profilePhotoViewLabel": "Voir la photo de profil de {name}",
-  "@profilePhotoViewLabel": {"placeholders": {"name": {"type": "String"}}},
+  "@profilePhotoViewLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "profilePhotoUnavailable": "Photo indisponible",
   "profilePhotoRoleDriver": "Livreur",
   "profilePhotoRoleClient": "Client",
@@ -347,5 +353,98 @@
   "voiceNotePosition": "Position dans la note vocale",
   "@voiceNotePosition": {
     "description": "Accessibility label of the voice note waveform slider"
+  },
+  "chatLocationTitle": "Position",
+  "@chatLocationTitle": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationSharedTitle": "Position partagée",
+  "@chatLocationSharedTitle": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationLatitude": "Latitude",
+  "@chatLocationLatitude": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationLongitude": "Longitude",
+  "@chatLocationLongitude": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationCopy": "Copier",
+  "@chatLocationCopy": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationCopied": "Copié",
+  "@chatLocationCopied": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationCopyCoordinates": "Copier les coordonnées",
+  "@chatLocationCopyCoordinates": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationOpenInMaps": "Ouvrir dans Maps",
+  "@chatLocationOpenInMaps": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationOpenFailed": "Aucune application de cartes n'a pu s'ouvrir",
+  "@chatLocationOpenFailed": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationMoreActions": "Plus d'actions",
+  "@chatLocationMoreActions": {
+    "description": "Chat location sharing"
+  },
+  "chatShareLocation": "Envoyer ma position",
+  "@chatShareLocation": {
+    "description": "Chat location sharing"
+  },
+  "chatShareLocationHint": "Partager votre position actuelle",
+  "@chatShareLocationHint": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationLocating": "Localisation en cours…",
+  "@chatLocationLocating": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationConfirmTitle": "Envoyer votre position ?",
+  "@chatLocationConfirmTitle": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationConfirmBody": "Votre position actuelle (précision ±{meters} m) sera partagée dans cette conversation.",
+  "@chatLocationConfirmBody": {
+    "description": "Chat location sharing",
+    "placeholders": {
+      "meters": {
+        "type": "int"
+      }
+    }
+  },
+  "chatLocationSend": "Envoyer",
+  "@chatLocationSend": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationPermissionDenied": "Autorisez l'accès à la position pour la partager.",
+  "@chatLocationPermissionDenied": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationPermissionDeniedForever": "L'accès à la position est bloqué. Activez-le dans les réglages.",
+  "@chatLocationPermissionDeniedForever": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationServiceDisabled": "La localisation est désactivée. Activez-la pour partager votre position.",
+  "@chatLocationServiceDisabled": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationUnavailable": "Impossible d'obtenir votre position. Réessayez.",
+  "@chatLocationUnavailable": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationPreview": "📍 Position",
+  "@chatLocationPreview": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationOpenSettings": "Réglages",
+  "@chatLocationOpenSettings": {
+    "description": "Chat location sharing"
   }
 }

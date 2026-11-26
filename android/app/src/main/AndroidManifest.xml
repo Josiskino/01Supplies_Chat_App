@@ -4,6 +4,9 @@
          déclaration ici, un build release n'a aucun accès réseau — donc aucune
          messagerie. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- One-shot position for the "send my location" chat action. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />

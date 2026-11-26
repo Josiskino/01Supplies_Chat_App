@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/l10n/generated/app_localizations.dart';
+import '../../../../core/utils/chat_location_message.dart';
+import '../../../widgets/chat/chat_location_widgets.dart';
 import '../../../desktop/widgets/presence_avatar.dart';
 import '../../../widgets/profile_photo/tappable_avatar.dart';
 import '../../../shared/models/conversation_view_data.dart';
@@ -36,6 +38,7 @@ class ChatBubble extends StatelessWidget {
     this.onOpenGallery,
     this.onOpenDocument,
     this.onSaveDocument,
+    this.onOpenLocation,
     this.uploadProgress,
     this.contactName = '',
     this.avatarTappable = true,
@@ -68,6 +71,10 @@ class ChatBubble extends StatelessWidget {
 
   /// Desktop only: saves a copy of a document where the user chooses.
   final DocumentAction? onSaveDocument;
+
+  /// Tap or long press on a location card; null leaves the card inert (e.g.
+  /// the context menu preview).
+  final ValueChanged<ChatLocation>? onOpenLocation;
 
   /// Upload progress of a pending outgoing attachment.
   final ValueListenable<double>? uploadProgress;
@@ -103,6 +110,7 @@ class ChatBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isOutgoing = message.isOutgoing;
+    final location = message.location;
 
     // Un message qui n'est **que** des photos n'a pas de bulle : le fond coloré
     // s'y réduirait à un liseré autour de l'aperçu.
@@ -242,12 +250,16 @@ class ChatBubble extends StatelessWidget {
                               ),
                             if (hasBubble)
                               Container(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: DesignTokens.spaceM + 2,
-                                  vertical: message.isVoice
-                                      ? 6
-                                      : DesignTokens.spaceS + 2,
-                                ),
+                                padding: location != null
+                                    // The map tile nearly fills the bubble,
+                                    // as in WhatsApp.
+                                    ? const EdgeInsets.fromLTRB(4, 4, 4, 6)
+                                    : EdgeInsets.symmetric(
+                                        horizontal: DesignTokens.spaceM + 2,
+                                        vertical: message.isVoice
+                                            ? 6
+                                            : DesignTokens.spaceS + 2,
+                                      ),
                                 decoration: BoxDecoration(
                                   color: background,
                                   borderRadius: radius,
@@ -281,6 +293,32 @@ class ChatBubble extends StatelessWidget {
                                       ),
                                     if (message.isTyping)
                                       const TypingDots()
+                                    else if (location != null)
+                                      ChatLocationCard(
+                                        location: location,
+                                        title:
+                                            AppLocalizations.of(
+                                              context,
+                                            )?.chatLocationTitle ??
+                                            ChatLocation.label,
+                                        textColor: foreground,
+                                        metaColor: foreground.withValues(
+                                          alpha: 0.6,
+                                        ),
+                                        meta: message.timeLabel.isEmpty
+                                            ? null
+                                            : _BubbleTime(
+                                                label: message.timeLabel,
+                                                foreground: foreground,
+                                              ),
+                                        width: 232,
+                                        onTap: onOpenLocation == null
+                                            ? null
+                                            : () => onOpenLocation!(location),
+                                        onLongPress: onOpenLocation == null
+                                            ? null
+                                            : () => onOpenLocation!(location),
+                                      )
                                     else if (message.isVoice)
                                       VoiceNoteBubble(
                                         voice: message.voice!,

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../domain/entity/auth/user_entity.dart';
 import '../../../domain/entity/auth/user_role.dart';
 import '../../../core/utils/chat_date_formatter.dart';
+import '../../../core/utils/chat_location_message.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
@@ -244,6 +245,12 @@ class ChatMessageData {
   bool get hasAttachments => attachments.isNotEmpty;
   bool get hasDocuments => documents.isNotEmpty;
 
+  /// Position shared by this message, rendered as a location card; null for
+  /// any other message (media messages never carry one).
+  ChatLocation? get location => isVoice || hasAttachments || hasDocuments
+      ? null
+      : ChatLocation.tryParse(text);
+
   /// Projette un message de l'API dans le modèle de vue du fil.
   ///
   /// [currentUserId] décide de la propriété du message. Comparé à l'identifiant et non
@@ -320,7 +327,10 @@ class ChatMessageData {
               author: DemoData.enabled
                   ? (isMine ? (peerName ?? '') : DemoData.agentName)
                   : (message.replyToAuthor ?? ''),
-              text: message.replyToContent ?? '',
+              // A quoted location reads as its label, not as a raw link.
+              text: ChatLocation.isLocationMessage(message.replyToContent)
+                  ? '${ChatLocation.marker} ${ChatLocation.label}'
+                  : message.replyToContent ?? '',
             ),
       attachments: images,
       documents: documents,

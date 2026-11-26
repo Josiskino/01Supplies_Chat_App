@@ -1171,6 +1171,138 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Position dans la note vocale'**
   String get voiceNotePosition;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Position'**
+  String get chatLocationTitle;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Position partagée'**
+  String get chatLocationSharedTitle;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Latitude'**
+  String get chatLocationLatitude;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Longitude'**
+  String get chatLocationLongitude;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Copier'**
+  String get chatLocationCopy;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Copié'**
+  String get chatLocationCopied;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Copier les coordonnées'**
+  String get chatLocationCopyCoordinates;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Ouvrir dans Maps'**
+  String get chatLocationOpenInMaps;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune application de cartes n\'a pu s\'ouvrir'**
+  String get chatLocationOpenFailed;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Plus d\'actions'**
+  String get chatLocationMoreActions;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer ma position'**
+  String get chatShareLocation;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Partager votre position actuelle'**
+  String get chatShareLocationHint;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Localisation en cours…'**
+  String get chatLocationLocating;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer votre position ?'**
+  String get chatLocationConfirmTitle;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre position actuelle (précision ±{meters} m) sera partagée dans cette conversation.'**
+  String chatLocationConfirmBody(int meters);
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer'**
+  String get chatLocationSend;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Autorisez l\'accès à la position pour la partager.'**
+  String get chatLocationPermissionDenied;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'L\'accès à la position est bloqué. Activez-le dans les réglages.'**
+  String get chatLocationPermissionDeniedForever;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'La localisation est désactivée. Activez-la pour partager votre position.'**
+  String get chatLocationServiceDisabled;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'obtenir votre position. Réessayez.'**
+  String get chatLocationUnavailable;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'📍 Position'**
+  String get chatLocationPreview;
+
+  /// Chat location sharing
+  ///
+  /// In fr, this message translates to:
+  /// **'Réglages'**
+  String get chatLocationOpenSettings;
 }
 
 class _AppLocalizationsDelegate

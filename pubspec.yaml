@@ -85,6 +85,9 @@ dependencies:
   flutter_acrylic: ^1.1.4
   macos_window_utils: ^1.9.1
   file_selector: ^1.1.0
+  # One-shot position for the "send my location" chat action (Android, iOS,
+  # macOS, Windows). Same version as the client app.
+  geolocator: ^14.0.2
   open_filex: ^5.0.0
 
 dev_dependencies:

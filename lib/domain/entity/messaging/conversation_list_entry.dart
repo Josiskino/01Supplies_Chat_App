@@ -1,3 +1,4 @@
+import '../../../core/utils/chat_location_message.dart';
 import '../auth/user_role.dart';
 import '../auth/user_entity.dart';
 import 'conversation_entity.dart';
@@ -124,7 +125,10 @@ class ConversationListEntry {
     UserEntity? sender,
     String? senderId,
   }) {
-    final text = content.replaceAll(RegExp(r'\s+'), ' ').trim();
+    // A shared location reads as its label in the inbox, not as a raw link.
+    final text = ChatLocation.isLocationMessage(content)
+        ? '${ChatLocation.marker} ${ChatLocation.label}'
+        : content.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (me != null && (senderId ?? sender?.id) == me) return 'Vous : $text';
     if (sender != null &&
         const {
