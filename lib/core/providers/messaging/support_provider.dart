@@ -696,6 +696,7 @@ class SupportQueue extends _$SupportQueue {
           assigneeName: entry.assigneeName,
           isUnclaimed: entry.isUnclaimed,
           orderNumber: entry.orderNumber,
+          isGeneralSupport: entry.isGeneralSupport,
         ),
       );
     }
@@ -749,6 +750,7 @@ class SupportQueue extends _$SupportQueue {
     assigneeName: entry.assigneeName,
     isUnclaimed: entry.isUnclaimed,
     orderNumber: entry.orderNumber,
+    isGeneralSupport: entry.isGeneralSupport,
   );
 
   /// Rejoint un ticket, puis recharge la file pour refléter la participation.

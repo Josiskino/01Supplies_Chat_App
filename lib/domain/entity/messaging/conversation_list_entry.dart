@@ -28,6 +28,7 @@ class ConversationListEntry {
     this.isUnclaimed = false,
     this.isSupport = false,
     this.orderNumber,
+    this.isGeneralSupport = false,
   });
 
   final String conversationId;
@@ -63,6 +64,10 @@ class ConversationListEntry {
   /// Human number of the order the support request is about, if known.
   final String? orderNumber;
 
+  /// Support request not tied to any order: the customer, driver or vendor
+  /// wrote to support directly (client Messages tab, driver support page).
+  final bool isGeneralSupport;
+
   /// Construit une ligne à partir d'une demande de support.
   factory ConversationListEntry.fromTicket(
     SupportTicketEntity ticket, {
@@ -83,6 +88,7 @@ class ConversationListEntry {
     assigneeName: ticket.assigneeName,
     isUnclaimed: ticket.isUnclaimed && ticket.status.isActive,
     orderNumber: ticket.orderNumber,
+    isGeneralSupport: ticket.orderId == null || ticket.orderId!.isEmpty,
   );
 
   /// Construit une ligne à partir d'une conversation sans dossier.
@@ -99,9 +105,7 @@ class ConversationListEntry {
 
     return ConversationListEntry(
       conversationId: conversation.id,
-      title: other?.displayName.isNotEmpty == true
-          ? other!.displayName
-          : (conversation.isSupport ? 'Demande de support' : 'Conversation'),
+      title: conversationTitleFor(conversation, me: me),
       ticketId: conversation.supportTicketId,
       isSupport: conversation.isSupport,
       preview: formatPreview(
@@ -115,6 +119,38 @@ class ConversationListEntry {
       peerId: other?.id,
       unreadCount: conversation.unreadCount,
     );
+  }
+
+  /// Name of a conversation without a ticket, from [me]'s point of view.
+  ///
+  /// The messaging service embeds `participants[].user`, but falls back to a
+  /// bare `{id}` when the user service does not answer in time: the row then
+  /// read "Conversation" with a "C" avatar. The author of the last message,
+  /// when it is not [me], names the thread instead, then the other person's
+  /// role ("Livreur", "Client"…), before the generic label.
+  static String conversationTitleFor(
+    ConversationEntity conversation, {
+    required String? me,
+  }) {
+    final others = conversation.participants.where((p) => p.id != me);
+    for (final other in others) {
+      final name = other.displayName.trim();
+      if (name.isNotEmpty) return name;
+    }
+    final sender = conversation.lastSender;
+    if (sender != null && sender.id != me) {
+      final name = sender.displayName.trim();
+      if (name.isNotEmpty) return name;
+    }
+    final role = others.map((p) => p.role).nonNulls.firstOrNull;
+    final roleLabel = switch (role) {
+      UserRole.client => 'Client',
+      UserRole.delivery => 'Livreur',
+      UserRole.vendor => 'Vendeur',
+      _ => null,
+    };
+    if (roleLabel != null) return roleLabel;
+    return conversation.isSupport ? 'Demande de support' : 'Conversation';
   }
 
   /// Collapse message paragraphs before the row truncates its single line.
