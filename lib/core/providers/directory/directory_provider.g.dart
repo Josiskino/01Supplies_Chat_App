@@ -105,125 +105,257 @@ final class DirectoryRepositoryProvider
 String _$directoryRepositoryHash() =>
     r'484d302ad03615e413eb6e581284789557c674bd';
 
-@ProviderFor(fetchContactsUseCase)
-final fetchContactsUseCaseProvider = FetchContactsUseCaseProvider._();
+@ProviderFor(fetchAllUsersUseCase)
+final fetchAllUsersUseCaseProvider = FetchAllUsersUseCaseProvider._();
 
-final class FetchContactsUseCaseProvider
+final class FetchAllUsersUseCaseProvider
     extends
         $FunctionalProvider<
-          FetchContactsUseCase,
-          FetchContactsUseCase,
-          FetchContactsUseCase
+          FetchAllUsersUseCase,
+          FetchAllUsersUseCase,
+          FetchAllUsersUseCase
         >
-    with $Provider<FetchContactsUseCase> {
-  FetchContactsUseCaseProvider._()
+    with $Provider<FetchAllUsersUseCase> {
+  FetchAllUsersUseCaseProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'fetchContactsUseCaseProvider',
+        name: r'fetchAllUsersUseCaseProvider',
         isAutoDispose: true,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$fetchContactsUseCaseHash();
+  String debugGetCreateSourceHash() => _$fetchAllUsersUseCaseHash();
 
   @$internal
   @override
-  $ProviderElement<FetchContactsUseCase> $createElement(
+  $ProviderElement<FetchAllUsersUseCase> $createElement(
     $ProviderPointer pointer,
   ) => $ProviderElement(pointer);
 
   @override
-  FetchContactsUseCase create(Ref ref) {
-    return fetchContactsUseCase(ref);
+  FetchAllUsersUseCase create(Ref ref) {
+    return fetchAllUsersUseCase(ref);
   }
 
   /// {@macro riverpod.override_with_value}
-  Override overrideWithValue(FetchContactsUseCase value) {
+  Override overrideWithValue(FetchAllUsersUseCase value) {
     return $ProviderOverride(
       origin: this,
-      providerOverride: $SyncValueProvider<FetchContactsUseCase>(value),
+      providerOverride: $SyncValueProvider<FetchAllUsersUseCase>(value),
     );
   }
 }
 
-String _$fetchContactsUseCaseHash() =>
-    r'58b3aa17869f55c605f0c83d246ce21ed82fe70e';
+String _$fetchAllUsersUseCaseHash() =>
+    r'c9146394f723b80cb05a627bdb40fb6e531a7b0b';
 
-/// Le répertoire des clients et partenaires.
-///
-/// Chargé **en une fois** plutôt que page par page : la plateforme compte moins
-/// de deux cents interlocuteurs, et une liste complète en mémoire rend la
-/// recherche instantanée, sans aller-retour réseau à chaque lettre tapée. Le
-/// jour où ce volume décuplera, c'est `query` côté serveur qu'il faudra brancher
-/// — le paramètre est déjà prévu.
+@ProviderFor(fetchAllStoresUseCase)
+final fetchAllStoresUseCaseProvider = FetchAllStoresUseCaseProvider._();
 
-@ProviderFor(Contacts)
-final contactsProvider = ContactsProvider._();
-
-/// Le répertoire des clients et partenaires.
-///
-/// Chargé **en une fois** plutôt que page par page : la plateforme compte moins
-/// de deux cents interlocuteurs, et une liste complète en mémoire rend la
-/// recherche instantanée, sans aller-retour réseau à chaque lettre tapée. Le
-/// jour où ce volume décuplera, c'est `query` côté serveur qu'il faudra brancher
-/// — le paramètre est déjà prévu.
-final class ContactsProvider
-    extends $AsyncNotifierProvider<Contacts, List<UserEntity>> {
-  /// Le répertoire des clients et partenaires.
-  ///
-  /// Chargé **en une fois** plutôt que page par page : la plateforme compte moins
-  /// de deux cents interlocuteurs, et une liste complète en mémoire rend la
-  /// recherche instantanée, sans aller-retour réseau à chaque lettre tapée. Le
-  /// jour où ce volume décuplera, c'est `query` côté serveur qu'il faudra brancher
-  /// — le paramètre est déjà prévu.
-  ContactsProvider._()
+final class FetchAllStoresUseCaseProvider
+    extends
+        $FunctionalProvider<
+          FetchAllStoresUseCase,
+          FetchAllStoresUseCase,
+          FetchAllStoresUseCase
+        >
+    with $Provider<FetchAllStoresUseCase> {
+  FetchAllStoresUseCaseProvider._()
     : super(
         from: null,
         argument: null,
         retry: null,
-        name: r'contactsProvider',
+        name: r'fetchAllStoresUseCaseProvider',
         isAutoDispose: true,
         dependencies: null,
         $allTransitiveDependencies: null,
       );
 
   @override
-  String debugGetCreateSourceHash() => _$contactsHash();
+  String debugGetCreateSourceHash() => _$fetchAllStoresUseCaseHash();
 
   @$internal
   @override
-  Contacts create() => Contacts();
+  $ProviderElement<FetchAllStoresUseCase> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  FetchAllStoresUseCase create(Ref ref) {
+    return fetchAllStoresUseCase(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(FetchAllStoresUseCase value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<FetchAllStoresUseCase>(value),
+    );
+  }
 }
 
-String _$contactsHash() => r'3d6ed42a77663f93453670f69c46b1b4e22fa9f1';
+String _$fetchAllStoresUseCaseHash() =>
+    r'd2eb2c3cfb76cb41c870d7d071b1359de7531171';
 
-/// Le répertoire des clients et partenaires.
+/// The remote part of the contacts directory: every driver, every vendor
+/// account and every store, from `GET /users?role=…` and `GET /stores`.
 ///
-/// Chargé **en une fois** plutôt que page par page : la plateforme compte moins
-/// de deux cents interlocuteurs, et une liste complète en mémoire rend la
-/// recherche instantanée, sans aller-retour réseau à chaque lettre tapée. Le
-/// jour où ce volume décuplera, c'est `query` côté serveur qu'il faudra brancher
-/// — le paramètre est déjà prévu.
+/// Kept alive for the session: the lists are long to page through, and the
+/// Contacts tab must show them instantly when it is reopened. A cached copy
+/// is painted at once on launch, then each source is refreshed and replaces
+/// its part of the list as soon as it arrives, without waiting for the
+/// others. A source that fails keeps its previous contacts.
 
-abstract class _$Contacts extends $AsyncNotifier<List<UserEntity>> {
-  FutureOr<List<UserEntity>> build();
+@ProviderFor(DirectorySources)
+final directorySourcesProvider = DirectorySourcesProvider._();
+
+/// The remote part of the contacts directory: every driver, every vendor
+/// account and every store, from `GET /users?role=…` and `GET /stores`.
+///
+/// Kept alive for the session: the lists are long to page through, and the
+/// Contacts tab must show them instantly when it is reopened. A cached copy
+/// is painted at once on launch, then each source is refreshed and replaces
+/// its part of the list as soon as it arrives, without waiting for the
+/// others. A source that fails keeps its previous contacts.
+final class DirectorySourcesProvider
+    extends $NotifierProvider<DirectorySources, DirectorySourcesState> {
+  /// The remote part of the contacts directory: every driver, every vendor
+  /// account and every store, from `GET /users?role=…` and `GET /stores`.
+  ///
+  /// Kept alive for the session: the lists are long to page through, and the
+  /// Contacts tab must show them instantly when it is reopened. A cached copy
+  /// is painted at once on launch, then each source is refreshed and replaces
+  /// its part of the list as soon as it arrives, without waiting for the
+  /// others. A source that fails keeps its previous contacts.
+  DirectorySourcesProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'directorySourcesProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$directorySourcesHash();
+
+  @$internal
+  @override
+  DirectorySources create() => DirectorySources();
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(DirectorySourcesState value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<DirectorySourcesState>(value),
+    );
+  }
+}
+
+String _$directorySourcesHash() => r'34a457b5b49698a4d832dadfa5670c71c33c6812';
+
+/// The remote part of the contacts directory: every driver, every vendor
+/// account and every store, from `GET /users?role=…` and `GET /stores`.
+///
+/// Kept alive for the session: the lists are long to page through, and the
+/// Contacts tab must show them instantly when it is reopened. A cached copy
+/// is painted at once on launch, then each source is refreshed and replaces
+/// its part of the list as soon as it arrives, without waiting for the
+/// others. A source that fails keeps its previous contacts.
+
+abstract class _$DirectorySources extends $Notifier<DirectorySourcesState> {
+  DirectorySourcesState build();
   @$mustCallSuper
   @override
   void runBuild() {
-    final ref =
-        this.ref as $Ref<AsyncValue<List<UserEntity>>, List<UserEntity>>;
+    final ref = this.ref as $Ref<DirectorySourcesState, DirectorySourcesState>;
     final element =
         ref.element
             as $ClassProviderElement<
-              AnyNotifier<AsyncValue<List<UserEntity>>, List<UserEntity>>,
-              AsyncValue<List<UserEntity>>,
+              AnyNotifier<DirectorySourcesState, DirectorySourcesState>,
+              DirectorySourcesState,
               Object?,
               Object?
             >;
     element.handleCreate(ref, build);
   }
 }
+
+/// The merged directory: remote sources plus everyone the team exchanged
+/// with, taken from the inbox.
+///
+/// Clients come from the inbox rather than from `GET /users?role=client`:
+/// the directory lists the clients who interacted with the team, not every
+/// account on the platform. Because the inbox already refreshes on realtime
+/// events (new conversation, new message), a client writing for the first
+/// time appears here without any extra call.
+
+@ProviderFor(contactDirectory)
+final contactDirectoryProvider = ContactDirectoryProvider._();
+
+/// The merged directory: remote sources plus everyone the team exchanged
+/// with, taken from the inbox.
+///
+/// Clients come from the inbox rather than from `GET /users?role=client`:
+/// the directory lists the clients who interacted with the team, not every
+/// account on the platform. Because the inbox already refreshes on realtime
+/// events (new conversation, new message), a client writing for the first
+/// time appears here without any extra call.
+
+final class ContactDirectoryProvider
+    extends
+        $FunctionalProvider<
+          ContactDirectoryView,
+          ContactDirectoryView,
+          ContactDirectoryView
+        >
+    with $Provider<ContactDirectoryView> {
+  /// The merged directory: remote sources plus everyone the team exchanged
+  /// with, taken from the inbox.
+  ///
+  /// Clients come from the inbox rather than from `GET /users?role=client`:
+  /// the directory lists the clients who interacted with the team, not every
+  /// account on the platform. Because the inbox already refreshes on realtime
+  /// events (new conversation, new message), a client writing for the first
+  /// time appears here without any extra call.
+  ContactDirectoryProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'contactDirectoryProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$contactDirectoryHash();
+
+  @$internal
+  @override
+  $ProviderElement<ContactDirectoryView> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ContactDirectoryView create(Ref ref) {
+    return contactDirectory(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ContactDirectoryView value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ContactDirectoryView>(value),
+    );
+  }
+}
+
+String _$contactDirectoryHash() => r'890bcdcfea52159d09c1366cc86db0c42f03a81a';

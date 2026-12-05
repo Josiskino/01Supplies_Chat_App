@@ -95,7 +95,7 @@ final class PushRegistrationProvider
   }
 }
 
-String _$pushRegistrationHash() => r'81dc0c65b4a60d41293a006705a311a722b37b3b';
+String _$pushRegistrationHash() => r'7c656e936329ea1be00c04987df97a585157d6f5';
 
 /// Routes only messages accepted by the active account's push session.
 

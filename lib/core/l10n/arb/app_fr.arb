@@ -29,7 +29,7 @@
   "callsEmptyMessage": "L'historique de vos appels s'affichera ici.",
   "contactsTitle": "Contacts",
   "contactsEmptyTitle": "Aucun contact",
-  "contactsEmptyMessage": "L'annuaire des clients s'affichera ici.",
+  "contactsEmptyMessage": "Livreurs, vendeurs et clients s'afficheront ici.",
   "accountTitle": "Réglages",
   "settingsTitle": "Réglages",
   "themeLabel": "Thème",
@@ -453,5 +453,30 @@
   "chatLocationOpenSettings": "Réglages",
   "@chatLocationOpenSettings": {
     "description": "Chat location sharing"
+  },
+  "contactsSearchHint": "Nom, téléphone ou boutique",
+  "contactsFilterAll": "Tous",
+  "contactsFilterDrivers": "Livreurs",
+  "contactsFilterVendors": "Vendeurs",
+  "contactsFilterClients": "Clients",
+  "contactsKindDriver": "Livreur",
+  "contactsKindVendor": "Vendeur",
+  "contactsKindClient": "Client",
+  "contactsNoResultTitle": "Aucun contact trouvé",
+  "contactsNoResultMessage": "Essayez un nom, un numéro ou une boutique.",
+  "contactsUnavailableTitle": "Liste indisponible",
+  "contactsUnavailableMessage": "Cette liste n'a pas pu être chargée. Tirez vers le bas pour réessayer.",
+  "contactsPartialNotice": "Indisponible pour le moment : {sources}",
+  "contactsNoAccount": "Ce contact n'a pas de compte joignable.",
+  "@contactsPartialNotice": {
+    "description": "Contacts directory sources that failed to load",
+    "placeholders": {
+      "sources": {
+        "type": "String"
+      }
+    }
+  },
+  "@contactsSearchHint": {
+    "description": "Contacts directory"
   }
 }

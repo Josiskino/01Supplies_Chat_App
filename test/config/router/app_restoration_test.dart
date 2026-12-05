@@ -11,7 +11,6 @@ import 'package:supplies_chat_app/core/providers/directory/directory_provider.da
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
 import 'package:supplies_chat_app/core/providers/navigation/main_tab_provider.dart';
 import 'package:supplies_chat_app/core/providers/splash_completed_provider.dart';
-import 'package:supplies_chat_app/domain/entity/auth/user_entity.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/presentation/main/main_page.dart';
 import 'package:supplies_chat_app/presentation/pages/settings/settings_screen.dart';
@@ -34,9 +33,9 @@ class _Queue extends SupportQueue {
   Future<List<ConversationListEntry>> build() async => [];
 }
 
-class _Contacts extends Contacts {
+class _Directory extends DirectorySources {
   @override
-  Future<List<UserEntity>> build() async => [];
+  DirectorySourcesState build() => DirectorySourcesState.empty;
 }
 
 class _Harness extends StatefulWidget {
@@ -56,7 +55,7 @@ class _HarnessState extends State<_Harness> {
         authStatusProvider.overrideWith(_Session.new),
         splashCompletedProvider.overrideWith(_Splash.new),
         supportQueueProvider.overrideWith(_Queue.new),
-        contactsProvider.overrideWith(_Contacts.new),
+        directorySourcesProvider.overrideWith(_Directory.new),
         appPlatformProvider.overrideWithValue(AppPlatform.android),
       ],
     );

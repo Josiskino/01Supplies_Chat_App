@@ -53,7 +53,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get contactsEmptyMessage =>
-      'The customer directory will show up here.';
+      'Drivers, vendors and clients will show up here.';
 
   @override
   String get accountTitle => 'Settings';
@@ -703,4 +703,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatLocationOpenSettings => 'Settings';
+
+  @override
+  String get contactsSearchHint => 'Name, phone or store';
+
+  @override
+  String get contactsFilterAll => 'All';
+
+  @override
+  String get contactsFilterDrivers => 'Drivers';
+
+  @override
+  String get contactsFilterVendors => 'Vendors';
+
+  @override
+  String get contactsFilterClients => 'Clients';
+
+  @override
+  String get contactsKindDriver => 'Driver';
+
+  @override
+  String get contactsKindVendor => 'Vendor';
+
+  @override
+  String get contactsKindClient => 'Client';
+
+  @override
+  String get contactsNoResultTitle => 'No contact found';
+
+  @override
+  String get contactsNoResultMessage => 'Try a name, a number or a store.';
+
+  @override
+  String get contactsUnavailableTitle => 'List unavailable';
+
+  @override
+  String get contactsUnavailableMessage =>
+      'This list could not be loaded. Pull down to retry.';
+
+  @override
+  String contactsPartialNotice(String sources) {
+    return 'Currently unavailable: $sources';
+  }
+
+  @override
+  String get contactsNoAccount => 'This contact has no reachable account.';
 }

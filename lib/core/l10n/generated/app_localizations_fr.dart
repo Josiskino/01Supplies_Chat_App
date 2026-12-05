@@ -54,7 +54,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get contactsEmptyMessage =>
-      'L\'annuaire des clients s\'affichera ici.';
+      'Livreurs, vendeurs et clients s\'afficheront ici.';
 
   @override
   String get accountTitle => 'Réglages';
@@ -711,4 +711,50 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get chatLocationOpenSettings => 'Réglages';
+
+  @override
+  String get contactsSearchHint => 'Nom, téléphone ou boutique';
+
+  @override
+  String get contactsFilterAll => 'Tous';
+
+  @override
+  String get contactsFilterDrivers => 'Livreurs';
+
+  @override
+  String get contactsFilterVendors => 'Vendeurs';
+
+  @override
+  String get contactsFilterClients => 'Clients';
+
+  @override
+  String get contactsKindDriver => 'Livreur';
+
+  @override
+  String get contactsKindVendor => 'Vendeur';
+
+  @override
+  String get contactsKindClient => 'Client';
+
+  @override
+  String get contactsNoResultTitle => 'Aucun contact trouvé';
+
+  @override
+  String get contactsNoResultMessage =>
+      'Essayez un nom, un numéro ou une boutique.';
+
+  @override
+  String get contactsUnavailableTitle => 'Liste indisponible';
+
+  @override
+  String get contactsUnavailableMessage =>
+      'Cette liste n\'a pas pu être chargée. Tirez vers le bas pour réessayer.';
+
+  @override
+  String contactsPartialNotice(String sources) {
+    return 'Indisponible pour le moment : $sources';
+  }
+
+  @override
+  String get contactsNoAccount => 'Ce contact n\'a pas de compte joignable.';
 }

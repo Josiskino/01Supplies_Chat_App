@@ -185,7 +185,7 @@ abstract class AppLocalizations {
   /// No description provided for @contactsEmptyMessage.
   ///
   /// In fr, this message translates to:
-  /// **'L\'annuaire des clients s\'affichera ici.'**
+  /// **'Livreurs, vendeurs et clients s\'afficheront ici.'**
   String get contactsEmptyMessage;
 
   /// No description provided for @accountTitle.
@@ -1345,6 +1345,90 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Réglages'**
   String get chatLocationOpenSettings;
+
+  /// Contacts directory
+  ///
+  /// In fr, this message translates to:
+  /// **'Nom, téléphone ou boutique'**
+  String get contactsSearchHint;
+
+  /// No description provided for @contactsFilterAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tous'**
+  String get contactsFilterAll;
+
+  /// No description provided for @contactsFilterDrivers.
+  ///
+  /// In fr, this message translates to:
+  /// **'Livreurs'**
+  String get contactsFilterDrivers;
+
+  /// No description provided for @contactsFilterVendors.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vendeurs'**
+  String get contactsFilterVendors;
+
+  /// No description provided for @contactsFilterClients.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clients'**
+  String get contactsFilterClients;
+
+  /// No description provided for @contactsKindDriver.
+  ///
+  /// In fr, this message translates to:
+  /// **'Livreur'**
+  String get contactsKindDriver;
+
+  /// No description provided for @contactsKindVendor.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vendeur'**
+  String get contactsKindVendor;
+
+  /// No description provided for @contactsKindClient.
+  ///
+  /// In fr, this message translates to:
+  /// **'Client'**
+  String get contactsKindClient;
+
+  /// No description provided for @contactsNoResultTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun contact trouvé'**
+  String get contactsNoResultTitle;
+
+  /// No description provided for @contactsNoResultMessage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Essayez un nom, un numéro ou une boutique.'**
+  String get contactsNoResultMessage;
+
+  /// No description provided for @contactsUnavailableTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Liste indisponible'**
+  String get contactsUnavailableTitle;
+
+  /// No description provided for @contactsUnavailableMessage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cette liste n\'a pas pu être chargée. Tirez vers le bas pour réessayer.'**
+  String get contactsUnavailableMessage;
+
+  /// Contacts directory sources that failed to load
+  ///
+  /// In fr, this message translates to:
+  /// **'Indisponible pour le moment : {sources}'**
+  String contactsPartialNotice(String sources);
+
+  /// No description provided for @contactsNoAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce contact n\'a pas de compte joignable.'**
+  String get contactsNoAccount;
 }
 
 class _AppLocalizationsDelegate
