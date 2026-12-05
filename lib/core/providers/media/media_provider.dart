@@ -3,6 +3,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../data/datasources/abstract/media/media_datasource_contract.dart';
 import '../../../data/datasources/remote/media_remote_datasource.dart';
+import '../../../data/datasources/remote/private_video_upload.dart';
 import '../../../data/repository/media_repository_impl.dart';
 import '../../../domain/repository/media/media_repository.dart';
 import '../../../domain/usecases/media/media_usecases.dart';
@@ -16,6 +17,10 @@ part 'media_provider.g.dart';
 @riverpod
 MediaDataSourceContract mediaDataSource(Ref ref) =>
     MediaRemoteDataSource(ref.watch(apiClientProvider));
+
+@riverpod
+PrivateVideoUpload privateVideoUpload(Ref ref) =>
+    PrivateVideoUpload(ref.watch(apiClientProvider));
 
 @riverpod
 MediaRepository mediaRepository(Ref ref) =>

@@ -375,8 +375,22 @@ void main() {
       expect(find.text('call-screen'), findsOneWidget);
     });
 
-    testWidgets('drivers get no call-back button', (tester) async {
-      await tester.pumpWidget(screen(FakeActions(), [_call(role: 'driver')]));
+    for (final role in ['driver', 'delivery', 'vendor']) {
+      testWidgets('call-back calls a $role on their support thread', (
+        tester,
+      ) async {
+        final actions = FakeActions();
+        await tester.pumpWidget(screen(actions, [_call(role: role)]));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('callback-call-1')));
+        await tester.pumpAndSettle();
+        expect(actions.log, ['callback:conv-call-1']);
+        expect(find.text('call-screen'), findsOneWidget);
+      });
+    }
+
+    testWidgets('staff get no call-back button', (tester) async {
+      await tester.pumpWidget(screen(FakeActions(), [_call(role: 'support')]));
       await tester.pump();
       expect(find.byKey(const ValueKey('callback-call-1')), findsNothing);
     });

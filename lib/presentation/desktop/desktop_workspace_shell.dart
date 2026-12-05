@@ -20,6 +20,7 @@ import '../pages/calls/calls_screen.dart';
 import '../pages/calls/widgets/agent_call_widgets.dart';
 import '../pages/contacts/contacts_screen.dart';
 import '../pages/conversation_detail/conversation_detail_screen.dart';
+import '../pages/conversations/widgets/inbox_kind_tabs.dart';
 import '../shared/models/conversation_view_data.dart';
 import 'widgets/contact_profile_panel.dart';
 import 'widgets/conversation_list_panel.dart';
@@ -82,8 +83,8 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
     });
     final filtered = entries.where((entry) {
       final matchesSection = switch (_sectionId) {
-        'support' => entry.isSupport,
-        'direct' => !entry.isSupport,
+        'support' => entry.isInSupportInbox,
+        'direct' => !entry.isInSupportInbox,
         'unread' => entry.unreadCount > 0,
         'pinned' => pins.contains(entry.conversationId),
         _ => true,
@@ -121,6 +122,8 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
         // Section badges count conversations awaiting a read, never the
         // section size: a red total read as a pile of unread messages.
         final unread = entries.where((e) => e.unreadCount > 0).toList();
+        final supportUnread = unread.where((e) => e.isInSupportInbox).length;
+        final directUnread = unread.length - supportUnread;
         final sections = <WorkspaceSectionData>[
           WorkspaceSectionData(
             id: 'chats',
@@ -131,14 +134,14 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
           WorkspaceSectionData(
             id: 'support',
             icon: Iconsax.support,
-            label: 'Support',
-            badgeCount: unread.where((e) => e.isSupport).length,
+            label: l10n.inboxSupportTab,
+            badgeCount: supportUnread,
           ),
           WorkspaceSectionData(
             id: 'direct',
             icon: Iconsax.messages,
-            label: 'Directes',
-            badgeCount: unread.where((e) => !e.isSupport).length,
+            label: l10n.inboxDirectTab,
+            badgeCount: directUnread,
           ),
           WorkspaceSectionData(
             id: 'unread',
@@ -226,6 +229,18 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (!showSidebar)
+                        InboxKindTabs(
+                          supportSelected: switch (_sectionId) {
+                            'support' => true,
+                            'direct' => false,
+                            _ => null,
+                          },
+                          supportUnread: supportUnread > 0,
+                          directUnread: directUnread > 0,
+                          onChanged: (support) =>
+                              _section(support ? 'support' : 'direct'),
+                        ),
                       // A failed background refresh keeps the current list (see
                       // SupportQueue.requestRefresh); only a first load that
                       // never succeeded needs the retry banner.

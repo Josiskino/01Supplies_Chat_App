@@ -341,7 +341,7 @@ abstract class AppLocalizations {
   /// No description provided for @callsEmptyMessageAgent.
   ///
   /// In fr, this message translates to:
-  /// **'Les appels des clients et vos rappels apparaîtront ici.'**
+  /// **'Les appels reçus et vos rappels apparaîtront ici.'**
   String get callsEmptyMessageAgent;
 
   /// No description provided for @callsMissedEmptyTitle.
@@ -395,7 +395,7 @@ abstract class AppLocalizations {
   /// No description provided for @callsMicrophoneDialogMessage.
   ///
   /// In fr, this message translates to:
-  /// **'01 Chat utilise le microphone uniquement pendant vos appels avec les clients. Autorisez-le pour répondre et rappeler.'**
+  /// **'01 Chat utilise le microphone uniquement pendant les appels. Autorisez l’accès pour répondre et rappeler.'**
   String get callsMicrophoneDialogMessage;
 
   /// No description provided for @callsMicrophoneDialogContinue.
@@ -719,7 +719,7 @@ abstract class AppLocalizations {
   /// No description provided for @callCallbackTooltip.
   ///
   /// In fr, this message translates to:
-  /// **'Appeler le client'**
+  /// **'Appeler'**
   String get callCallbackTooltip;
 
   /// No description provided for @callOpenConversation.
@@ -968,6 +968,24 @@ abstract class AppLocalizations {
   /// **'Aucune conversation'**
   String get inboxEmpty;
 
+  /// No description provided for @inboxSupportTab.
+  ///
+  /// In fr, this message translates to:
+  /// **'Support'**
+  String get inboxSupportTab;
+
+  /// No description provided for @inboxDirectTab.
+  ///
+  /// In fr, this message translates to:
+  /// **'Direct'**
+  String get inboxDirectTab;
+
+  /// No description provided for @inboxUnreadMessages.
+  ///
+  /// In fr, this message translates to:
+  /// **'Messages non lus'**
+  String get inboxUnreadMessages;
+
   /// Search field hint of the conversation list
   ///
   /// In fr, this message translates to:
@@ -997,6 +1015,30 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Document'**
   String get chatAttachDocument;
+
+  /// No description provided for @chatAttachVideo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vidéo'**
+  String get chatAttachVideo;
+
+  /// No description provided for @chatVideoOpenAction.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lire la vidéo'**
+  String get chatVideoOpenAction;
+
+  /// No description provided for @chatVideoUnsupported.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisissez une vidéo MP4, MOV, MPEG, AVI, WebM ou MKV.'**
+  String get chatVideoUnsupported;
+
+  /// No description provided for @chatLinkOpenFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d’ouvrir ce lien.'**
+  String get chatLinkOpenFailed;
 
   /// No description provided for @chatAttachChooseImages.
   ///

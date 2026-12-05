@@ -49,7 +49,17 @@ class MessageAttachmentEntity {
     'bmp',
     'avif',
   };
-  static const _videoExtensions = {'mp4', 'mov', 'm4v', 'webm', '3gp'};
+  static const _videoExtensions = {
+    'mp4',
+    'mov',
+    'm4v',
+    'webm',
+    '3gp',
+    'mpg',
+    'mpeg',
+    'avi',
+    'mkv',
+  };
   static const _audioExtensions = {
     'm4a',
     'aac',

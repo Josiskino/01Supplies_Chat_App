@@ -72,6 +72,36 @@ void main() {
     expect(storage.requested, hasLength(1));
   });
 
+  test('prefetch and playback share one media download', () async {
+    final storage = FakeStorage();
+    final docs = service(storage);
+    Future<File> obtain() => docs.obtain(
+      source: 'https://cdn.test/clip.mp4',
+      fileName: 'clip.mp4',
+      mediaId: 'clip',
+      playbackScope: 'agent.thread',
+    );
+    final files = await Future.wait([obtain(), obtain()]);
+    expect(files.first.path, files.last.path);
+    expect(storage.requested, hasLength(1));
+  });
+
+  test(
+    'playback files survive service recreation and stay scoped to the account',
+    () async {
+      final storage = FakeStorage();
+      for (final scope in ['agent.thread', 'agent.thread', 'other.thread']) {
+        await service(storage).obtain(
+          source: 'https://cdn.test/file?sig=${storage.requested.length}',
+          fileName: 'voice.m4a',
+          mediaId: 'voice',
+          playbackScope: scope,
+        );
+      }
+      expect(storage.requested, hasLength(2));
+    },
+  );
+
   test('an expired signed link is renewed once through the media id', () async {
     final storage = FakeStorage(refused: {'https://cdn.test/a.pdf?sig=old'});
     var renewals = 0;

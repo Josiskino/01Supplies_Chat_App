@@ -17,6 +17,7 @@ class VoiceNoteBubble extends StatefulWidget {
     required this.accent,
     this.playerFactory,
     this.refreshSource,
+    this.resolveSource,
   });
   final VoiceNoteData voice;
   final Color foreground;
@@ -25,6 +26,7 @@ class VoiceNoteBubble extends StatefulWidget {
 
   /// Re-signs a remote attachment after an explicit retry, when available.
   final Future<String?> Function()? refreshSource;
+  final Future<String?> Function(String source)? resolveSource;
   @override
   State<VoiceNoteBubble> createState() => _VoiceNoteBubbleState();
 }
@@ -107,6 +109,12 @@ class _VoiceNoteBubbleState extends State<VoiceNoteBubble> {
         if (!mounted || generation != _generation) return;
         source = refreshed?.isNotEmpty == true ? refreshed! : _playbackSource!;
         _playbackSource = source;
+      }
+      if (widget.resolveSource != null && !_playing) {
+        _refreshing = true;
+        final local = await widget.resolveSource!(source);
+        if (!mounted || generation != _generation || local == null) return;
+        source = local;
       }
       final player = _ensurePlayer();
       if (_playing) {

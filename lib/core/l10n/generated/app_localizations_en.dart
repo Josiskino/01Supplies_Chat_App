@@ -142,7 +142,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get callsEmptyMessageAgent =>
-      'Customer calls and your callbacks will appear here.';
+      'Incoming calls and your callbacks will appear here.';
 
   @override
   String get callsMissedEmptyTitle => 'No missed calls';
@@ -171,7 +171,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get callsMicrophoneDialogMessage =>
-      '01 Chat only uses the microphone during your calls with customers. Allow it to answer and call back.';
+      '01 Chat only uses the microphone during calls. Allow access to answer and call back.';
 
   @override
   String get callsMicrophoneDialogContinue => 'Continue';
@@ -361,7 +361,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get callCallback => 'Call back';
 
   @override
-  String get callCallbackTooltip => 'Call the customer';
+  String get callCallbackTooltip => 'Call';
 
   @override
   String get callOpenConversation => 'Open conversation';
@@ -496,6 +496,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get inboxEmpty => 'No conversations';
 
   @override
+  String get inboxSupportTab => 'Support';
+
+  @override
+  String get inboxDirectTab => 'Direct';
+
+  @override
+  String get inboxUnreadMessages => 'Unread messages';
+
+  @override
   String get inboxSearchHint => 'Search conversations';
 
   @override
@@ -509,6 +518,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatAttachDocument => 'Document';
+
+  @override
+  String get chatAttachVideo => 'Video';
+
+  @override
+  String get chatVideoOpenAction => 'Play video';
+
+  @override
+  String get chatVideoUnsupported =>
+      'Choose an MP4, MOV, MPEG, AVI, WebM or MKV video.';
+
+  @override
+  String get chatLinkOpenFailed => 'Could not open this link.';
 
   @override
   String get chatAttachChooseImages => 'Choose images';

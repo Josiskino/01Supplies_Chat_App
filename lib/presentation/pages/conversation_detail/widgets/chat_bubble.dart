@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
@@ -34,6 +36,7 @@ class ChatBubble extends StatelessWidget {
     this.showStatus = false,
     this.showAuthorAlways = false,
     this.refreshVoiceSource,
+    this.resolveVoiceSource,
     this.onTapQuote,
     this.onOpenGallery,
     this.onOpenDocument,
@@ -59,6 +62,7 @@ class ChatBubble extends StatelessWidget {
   final bool showStatus;
   final bool showAuthorAlways;
   final Future<String?> Function()? refreshVoiceSource;
+  final Future<String?> Function(String source)? resolveVoiceSource;
 
   /// Appelé au tap sur la citation, avec l'identifiant du message d'origine.
   final ValueChanged<String>? onTapQuote;
@@ -323,6 +327,7 @@ class ChatBubble extends StatelessWidget {
                                       VoiceNoteBubble(
                                         voice: message.voice!,
                                         refreshSource: refreshVoiceSource,
+                                        resolveSource: resolveVoiceSource,
                                         foreground: foreground,
                                         // Sur une bulle émise, l'accent de marque se
                                         // confondrait avec son fond : la partie lue est donc
@@ -688,7 +693,7 @@ class _QuotedMessage extends StatelessWidget {
 /// Un simple `Row` ne conviendrait pas — il mettrait l'heure à côté du bloc de
 /// texte entier, et une bulle de trois lignes se retrouverait avec son heure
 /// centrée verticalement à droite, loin de la fin du message.
-class _TextWithTime extends StatelessWidget {
+class _TextWithTime extends StatefulWidget {
   const _TextWithTime({
     required this.text,
     required this.timeLabel,
@@ -700,23 +705,103 @@ class _TextWithTime extends StatelessWidget {
   final Color foreground;
 
   @override
+  State<_TextWithTime> createState() => _TextWithTimeState();
+}
+
+class _TextWithTimeState extends State<_TextWithTime> {
+  static final _webLinks = RegExp(
+    r'''(?:https?://|www\.)[^\s<>"']+''',
+    caseSensitive: false,
+  );
+  static final _endPunctuation = RegExp(r'[.,!?;:\]\)\}]+$');
+  final _recognizers = <TapGestureRecognizer>[];
+  List<InlineSpan> _spans = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _parse();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TextWithTime oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _parse();
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final recognizer in _recognizers) {
+      recognizer.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _parse() {
+    _disposeRecognizers();
+    final text = widget.text;
+    final spans = <InlineSpan>[];
+    var start = 0;
+    for (final match in _webLinks.allMatches(text)) {
+      final label = match[0]!.replaceFirst(_endPunctuation, '');
+      final uri = Uri.tryParse(
+        label.toLowerCase().startsWith('www.') ? 'https://$label' : label,
+      );
+      if (uri == null || uri.host.isEmpty) continue;
+      if (match.start > start) {
+        spans.add(TextSpan(text: text.substring(start, match.start)));
+      }
+      final recognizer = TapGestureRecognizer()..onTap = () => _open(uri);
+      _recognizers.add(recognizer);
+      spans.add(
+        TextSpan(
+          text: label,
+          recognizer: recognizer,
+          mouseCursor: SystemMouseCursors.click,
+          style: const TextStyle(decoration: TextDecoration.underline),
+        ),
+      );
+      start = match.start + label.length;
+    }
+    if (start < text.length) spans.add(TextSpan(text: text.substring(start)));
+    _spans = spans;
+  }
+
+  Future<void> _open(Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {}
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    if (l10n == null) return;
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(l10n.chatLinkOpenFailed)));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final timeLabel = widget.timeLabel;
+    final foreground = widget.foreground;
+    final style = theme.textTheme.bodyMedium
+        ?.merge(AppleType.body)
+        .copyWith(color: foreground);
     if (timeLabel.isEmpty) {
-      return Text(
-        text,
-        style: theme.textTheme.bodyMedium
-            ?.merge(AppleType.body)
-            .copyWith(color: foreground),
-      );
+      return Text.rich(TextSpan(children: _spans), style: style);
     }
 
     return Stack(
       children: [
         Text.rich(
           TextSpan(
-            text: text,
             children: [
+              ..._spans,
               // Blanc réservé à l'heure. `WidgetSpan` plutôt qu'une suite
               // d'espaces : la largeur est exacte quelle que soit la police, là
               // où des espaces varient d'une plateforme à l'autre.
@@ -725,9 +810,7 @@ class _TextWithTime extends StatelessWidget {
               ),
             ],
           ),
-          style: theme.textTheme.bodyMedium
-              ?.merge(AppleType.body)
-              .copyWith(color: foreground),
+          style: style,
         ),
         Positioned(
           right: 0,
@@ -742,7 +825,7 @@ class _TextWithTime extends StatelessWidget {
   double _reservedWidth(BuildContext context) {
     final painter = TextPainter(
       text: TextSpan(
-        text: timeLabel,
+        text: widget.timeLabel,
         style: AppleType.caption2.copyWith(fontWeight: FontWeight.w400),
       ),
       textDirection: Directionality.of(context),

@@ -3,6 +3,7 @@ import 'package:supplies_chat_app/core/abstract/api_client_interface.dart';
 import 'package:supplies_chat_app/core/abstract/failure.dart';
 import 'package:supplies_chat_app/core/utils/api_types.dart';
 import 'package:supplies_chat_app/data/datasources/remote/media_remote_datasource.dart';
+import 'package:supplies_chat_app/data/datasources/remote/private_video_upload.dart';
 import 'package:supplies_chat_app/data/repository/media_repository_impl.dart';
 import 'package:supplies_chat_app/domain/repository/media/media_repository.dart';
 
@@ -13,6 +14,8 @@ class UploadClient extends ApiClientInterface {
   String? fileKey;
   HttpMethod? method;
   Map<String, dynamic>? additionalData;
+  Map<String, String>? headers;
+  final polls = <(String, HttpMethod, String?)>[];
   void Function(int sent, int total)? progress;
   Map<String, dynamic> envelope = {
     'statusCode': 201,
@@ -44,6 +47,7 @@ class UploadClient extends ApiClientInterface {
     this.fileKey = fileKey;
     this.method = method;
     this.additionalData = additionalData;
+    this.headers = headers;
     progress = onSendProgress;
     onSendProgress?.call(50, 100);
     if (status >= 400) {
@@ -53,10 +57,54 @@ class UploadClient extends ApiClientInterface {
   }
 
   @override
+  Future<ApiResult<T>> request<T>({
+    String? baseUrl,
+    required String path,
+    required HttpMethod method,
+    required JsonParser<T> fromJson,
+    Object? data,
+    Map<String, dynamic>? queryParameters,
+    Map<String, String>? headers,
+    String? dataKey,
+    List<MetadataConfig> metadataConfigs = const [],
+    JsonParser<dynamic>? itemFromJson,
+    List<String>? listPath,
+  }) async {
+    polls.add((path, method, dataKey));
+    return ApiSuccess(
+      data: fromJson({'id': 'job', 'status': 'succeeded', 'mediaId': 'video'}),
+      statusCode: 200,
+    );
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
+  testWidgets('private video upload returns the processed media ID', (
+    tester,
+  ) async {
+    final client = UploadClient()
+      ..envelope = {
+        'data': {'id': 'job', 'status': 'processing'},
+      };
+    final result = PrivateVideoUpload(client).upload(
+      '/tmp/clip.mp4',
+      idempotencyKey: 'video-operation',
+      isActive: () => true,
+      onProgress: (_, _) {},
+    );
+    await tester.pump();
+    expect(client.path, 'media/uploads');
+    expect(client.additionalData, {'purpose': 'message_attachment'});
+    expect(client.headers, {'Idempotency-Key': 'video-operation'});
+    expect(client.polls, isEmpty);
+    await tester.pump(const Duration(seconds: 3));
+    expect(await result, 'video');
+    expect(client.polls, [('media/uploads/job', HttpMethod.get, 'data')]);
+  });
+
   test('documents upload to POST media/upload as private message '
       'attachments', () async {
     final client = UploadClient();

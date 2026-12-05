@@ -92,6 +92,9 @@ class MessageEntity {
 
   MessageEntity copyWith({
     MessageDelivery? delivery,
+    UserEntity? sender,
+    String? replyToContent,
+    String? replyToAuthor,
     bool? isPending,
     bool? isFailed,
   }) => MessageEntity(
@@ -102,10 +105,10 @@ class MessageEntity {
     type: type,
     delivery: delivery ?? this.delivery,
     sentAt: sentAt,
-    sender: sender,
+    sender: sender ?? this.sender,
     replyToId: replyToId,
-    replyToContent: replyToContent,
-    replyToAuthor: replyToAuthor,
+    replyToContent: replyToContent ?? this.replyToContent,
+    replyToAuthor: replyToAuthor ?? this.replyToAuthor,
     attachments: attachments,
     attachmentMediaIds: attachmentMediaIds,
     attachmentDetails: attachmentDetails,

@@ -29,7 +29,7 @@ void main() {
         ),
       );
       expect(
-        find.byTooltip('Appeler le client'),
+        find.byTooltip('Appeler'),
         eligible ? findsOneWidget : findsNothing,
       );
     });

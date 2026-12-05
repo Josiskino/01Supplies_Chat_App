@@ -320,7 +320,7 @@ final class SupportQueueProvider
   SupportQueue create() => SupportQueue();
 }
 
-String _$supportQueueHash() => r'4503ec82ef4f7ae233ed4b5f364b3e489a7e3b20';
+String _$supportQueueHash() => r'e9e7a848d74124c0467adf9bffca4d4dd3dd3ccc';
 
 abstract class _$SupportQueue
     extends $AsyncNotifier<List<ConversationListEntry>> {

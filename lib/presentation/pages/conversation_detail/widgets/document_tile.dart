@@ -121,7 +121,7 @@ class _DocumentTileState extends State<DocumentTile> {
               mb: l10n.chatFileSizeMb,
             ),
           ),
-        badge,
+        document.isVideo ? l10n.chatAttachVideo : badge,
       ].join(' · ');
     }
 
@@ -158,11 +158,13 @@ class _DocumentTileState extends State<DocumentTile> {
                     ? CupertinoIcons.eye_slash
                     : _failed
                     ? CupertinoIcons.arrow_clockwise
+                    : document.isVideo
+                    ? CupertinoIcons.play_circle_fill
                     : CupertinoIcons.doc_text_fill,
                 size: 22,
                 color: widget.foreground.withValues(alpha: 0.85),
               ),
-            if (!_busy)
+            if (!_busy && !document.isVideo)
               Positioned(
                 bottom: 3,
                 child: Container(
@@ -246,7 +248,11 @@ class _DocumentTileState extends State<DocumentTile> {
     return Semantics(
       button: !document.unavailable,
       label: document.name,
-      hint: document.unavailable ? null : l10n.chatDocumentOpenAction,
+      hint: document.unavailable
+          ? null
+          : document.isVideo
+          ? l10n.chatVideoOpenAction
+          : l10n.chatDocumentOpenAction,
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: document.unavailable || widget.isUploading

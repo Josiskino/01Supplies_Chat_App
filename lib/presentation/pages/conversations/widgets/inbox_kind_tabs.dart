@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/utils/localization_helper.dart';
+
 /// Matches the sliding segmented control used by the client app's favorites.
 class InboxKindTabs extends StatelessWidget {
   const InboxKindTabs({
@@ -11,7 +13,7 @@ class InboxKindTabs extends StatelessWidget {
     required this.onChanged,
   });
 
-  final bool supportSelected;
+  final bool? supportSelected;
   final bool supportUnread;
   final bool directUnread;
   final ValueChanged<bool> onChanged;
@@ -19,6 +21,7 @@ class InboxKindTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final l10n = LocalizationHelper.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
       child: SizedBox(
@@ -41,12 +44,12 @@ class InboxKindTabs extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     Text(
-                      support ? 'Support' : 'Direct',
+                      support ? l10n.inboxSupportTab : l10n.inboxDirectTab,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
                         color: support == supportSelected
-                            ? Colors.white
+                            ? theme.colorScheme.onPrimary
                             : theme.colorScheme.onSurface,
                       ),
                     ),
@@ -100,7 +103,7 @@ class _UnreadDotState extends State<_UnreadDot>
 
   @override
   Widget build(BuildContext context) => Semantics(
-    label: 'Messages non lus',
+    label: LocalizationHelper.of(context).inboxUnreadMessages,
     child: FadeTransition(
       opacity: Tween<double>(begin: .35, end: 1).animate(_controller),
       child: Container(

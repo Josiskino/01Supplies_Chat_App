@@ -76,6 +76,7 @@ class PreferencesInboxSnapshotStore implements InboxSnapshotStore {
     'support': e.isSupport,
     'orderNumber': e.orderNumber,
     'generalSupport': e.isGeneralSupport,
+    'directCustomerSupport': e.isDirectCustomerSupport,
   };
 
   static ConversationListEntry? _decode(Map<String, dynamic> m) {
@@ -103,6 +104,7 @@ class PreferencesInboxSnapshotStore implements InboxSnapshotStore {
           ? m['orderNumber'] as String
           : null,
       isGeneralSupport: m['generalSupport'] == true,
+      isDirectCustomerSupport: m['directCustomerSupport'] == true,
     );
   }
 }

@@ -147,20 +147,19 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
     final pinnedIds = ref.watch(pinnedConversationsProvider);
     final me = ref.watch(currentUserIdProvider);
+    final entries = async.value ?? const [];
+    final needle = _query.trim().toLowerCase();
 
     final conversations = [
-      for (final entry in async.value ?? const [])
-        if (!isAndroid ||
-            ((entry.isSupport || entry.ticketId != null) == _supportSelected &&
+      for (final entry in entries)
+        if (entry.isInSupportInbox == _supportSelected &&
+            (needle.isEmpty ||
                 [
-                      entry.title,
-                      entry.preview,
-                      entry.peerRoleLabel ?? '',
-                      entry.orderNumber ?? '',
-                    ]
-                    .join(' ')
-                    .toLowerCase()
-                    .contains(_query.toLowerCase().trim())))
+                  entry.title,
+                  entry.preview,
+                  entry.peerRoleLabel ?? '',
+                  entry.orderNumber ?? '',
+                ].join(' ').toLowerCase().contains(needle)))
           ConversationListItemData.fromEntry(
             entry,
             // La date du dernier message, non celle du ticket : ce dernier ne
@@ -191,25 +190,6 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
     final pinned = _pinnedStrip(conversations, pinnedIds);
 
-    if (conversations.isEmpty && !isAndroid) {
-      return PlatformPage(
-        title: l10n.conversationsTitle,
-        body: PlatformRefreshScrollView(
-          onRefresh: _refresh,
-          slivers: [
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: EmptyStateWidget(
-                icon: Iconsax.message,
-                title: l10n.conversationsEmptyTitle,
-                message: l10n.conversationsEmptyMessage,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     return PlatformPage(
       title: l10n.conversationsTitle,
       actions: [
@@ -227,36 +207,30 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
         onRefresh: _refresh,
         restorationId: 'chat-inbox-scroll',
         slivers: [
-          if (isAndroid)
-            SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  InboxKindTabs(
-                    supportSelected: _supportSelected,
-                    supportUnread: (async.value ?? const []).any(
-                      (e) =>
-                          (e.isSupport || e.ticketId != null) &&
-                          e.unreadCount > 0,
-                    ),
-                    directUnread: (async.value ?? const []).any(
-                      (e) =>
-                          !e.isSupport &&
-                          e.ticketId == null &&
-                          e.unreadCount > 0,
-                    ),
-                    onChanged: (value) =>
-                        setState(() => _supportSelected = value),
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                InboxKindTabs(
+                  supportSelected: _supportSelected,
+                  supportUnread: entries.any(
+                    (e) => e.isInSupportInbox && e.unreadCount > 0,
                   ),
-                  CustomSearchBar(
-                    controller: _searchController,
-                    hintText: l10n.inboxSearchHint,
-                    onChanged: (value) => setState(() => _query = value),
+                  directUnread: entries.any(
+                    (e) => !e.isInSupportInbox && e.unreadCount > 0,
                   ),
-                  const SizedBox(height: DesignTokens.spaceM),
-                ],
-              ),
+                  onChanged: (value) =>
+                      setState(() => _supportSelected = value),
+                ),
+                CustomSearchBar(
+                  controller: _searchController,
+                  hintText: l10n.inboxSearchHint,
+                  onChanged: (value) => setState(() => _query = value),
+                ),
+                const SizedBox(height: DesignTokens.spaceM),
+              ],
             ),
-          if (isAndroid && conversations.isEmpty)
+          ),
+          if (conversations.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
               child: EmptyStateWidget(

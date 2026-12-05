@@ -223,6 +223,9 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
                             ),
                             itemBuilder: (context, index) {
                               final call = entries[index];
+                              final role = SupportCallHistoryRow.roleOf(
+                                call.caller.role,
+                              );
                               return SupportCallHistoryRow(
                                 key: ValueKey(call.id),
                                 call: call,
@@ -235,7 +238,8 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
                                   ),
                                 ),
                                 onCallback:
-                                    canCallBack && _isCustomer(call.caller.role)
+                                    canCallBack &&
+                                        role?.canBeCalledBySupport == true
                                     ? () => _callBack(call)
                                     : null,
                               );
@@ -250,9 +254,6 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
     );
   }
 }
-
-bool _isCustomer(String role) =>
-    const {'client', 'customer'}.contains(role.split('.').last);
 
 /// Availability switch in a compact card, so it reads as a setting and not
 /// as the first row of the history.

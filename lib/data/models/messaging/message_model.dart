@@ -48,7 +48,7 @@ class MessageModel {
       status: (json['status'] ?? 'sent').toString(),
       createdAt: (json['createdAt'] ?? '').toString(),
       sender: rawSender == null ? null : UserModel.fromJson(rawSender),
-      replyTo: json['replyTo']?.toString(),
+      replyTo: (json['replyTo'] ?? json['replyToId'])?.toString(),
       replyToMessage: (json['replyToMessage'] as Map?)?.cast<String, dynamic>(),
       attachments: _parseAttachments(json),
       attachmentMediaIds: _parseAttachmentMediaIds(json),
@@ -60,6 +60,53 @@ class MessageModel {
               .toList() ??
           const [],
     );
+  }
+
+  static Map<String, Object?> toSnapshot(MessageEntity message) {
+    final sender = message.sender;
+    return {
+      'id': message.id,
+      'conversationId': message.conversationId,
+      'senderId': message.senderId,
+      'content': message.content,
+      'type': message.type.wireName,
+      'status': message.delivery.wireName,
+      'createdAt': message.sentAt.toUtc().toIso8601String(),
+      if (sender != null)
+        'sender': {
+          'id': sender.id,
+          'email': sender.email,
+          'firstName': sender.firstName,
+          'lastName': sender.lastName,
+          'role': sender.role?.wireName,
+          'avatar': sender.avatarUrl,
+        },
+      'replyTo': message.replyToId,
+      if (message.replyToContent != null || message.replyToAuthor != null)
+        'replyToMessage': {
+          'content': message.replyToContent,
+          if (message.replyToAuthor != null)
+            'sender': {'firstName': message.replyToAuthor},
+        },
+      'attachments': message.attachments,
+      'attachmentMediaIds': message.attachmentMediaIds,
+      'attachmentMedia': [
+        for (final attachment in message.attachmentDetails)
+          {
+            'id': attachment.mediaId,
+            'url': attachment.url,
+            'originalName': attachment.name,
+            'size': attachment.size,
+            'mimeType': attachment.mimeType,
+            'fileType': attachment.fileType,
+            'unavailable': attachment.unavailable,
+          },
+      ],
+      if (message.reaction != null)
+        'reactions': [
+          {'emoji': message.reaction},
+        ],
+    };
   }
 
   /// Les pièces jointes arrivent soit en URL brutes, soit en objets média.

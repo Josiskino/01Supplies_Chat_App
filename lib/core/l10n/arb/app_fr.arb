@@ -66,7 +66,7 @@
       }
     }
   },
-  "callsEmptyMessageAgent": "Les appels des clients et vos rappels apparaîtront ici.",
+  "callsEmptyMessageAgent": "Les appels reçus et vos rappels apparaîtront ici.",
   "callsMissedEmptyTitle": "Aucun appel manqué",
   "callsUnavailableTitle": "Appels indisponibles",
   "callsUnavailableMessage": "Les appels au support ne sont pas activés.",
@@ -75,7 +75,7 @@
   "callsMicrophoneRequired": "Autorisez le microphone pour passer et recevoir des appels.",
   "callsAllowMicrophone": "Autoriser le microphone",
   "callsMicrophoneDialogTitle": "Accès au microphone",
-  "callsMicrophoneDialogMessage": "01 Chat utilise le microphone uniquement pendant vos appels avec les clients. Autorisez-le pour répondre et rappeler.",
+  "callsMicrophoneDialogMessage": "01 Chat utilise le microphone uniquement pendant les appels. Autorisez l’accès pour répondre et rappeler.",
   "callsMicrophoneDialogContinue": "Continuer",
   "availabilityLabel": "Statut d'appel",
   "availabilityAvailable": "Disponible",
@@ -200,7 +200,7 @@
     "description": "Call history: the signed-in agent, shown instead of their own name"
   },
   "callCallback": "Rappeler",
-  "callCallbackTooltip": "Appeler le client",
+  "callCallbackTooltip": "Appeler",
   "callOpenConversation": "Ouvrir la conversation",
   "callMinimize": "Réduire",
   "callNoActive": "Aucun appel en cours",
@@ -277,6 +277,9 @@
   "@inboxEmpty": {
     "description": "Empty conversation list"
   },
+  "inboxSupportTab": "Support",
+  "inboxDirectTab": "Direct",
+  "inboxUnreadMessages": "Messages non lus",
   "inboxSearchHint": "Rechercher une conversation",
   "@inboxSearchHint": {
     "description": "Search field hint of the conversation list"
@@ -294,6 +297,10 @@
     "description": "Avatar role indicator: vendor"
   },
   "chatAttachDocument": "Document",
+  "chatAttachVideo": "Vidéo",
+  "chatVideoOpenAction": "Lire la vidéo",
+  "chatVideoUnsupported": "Choisissez une vidéo MP4, MOV, MPEG, AVI, WebM ou MKV.",
+  "chatLinkOpenFailed": "Impossible d’ouvrir ce lien.",
   "chatAttachChooseImages": "Choisir des images",
   "chatAttachChooseDocument": "Choisir un document",
   "chatDocumentTypeGroup": "Documents",

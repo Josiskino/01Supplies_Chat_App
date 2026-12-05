@@ -23,6 +23,7 @@ import '../../../core/services/document_file_service.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/document_attachment_policy.dart';
 import '../../../core/utils/localization_helper.dart';
+import '../../../core/utils/video_attachment_policy.dart';
 import '../../../core/utils/refresh_gate.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../core/providers/messaging/draft_provider.dart';
@@ -378,7 +379,7 @@ class _ConversationDetailScreenState
   /// The size and format are checked here, against the media service
   /// limits: otherwise a 60 MB file would upload in full before the server
   /// refused it.
-  Future<void> _sendDocument(XFile file) async {
+  Future<void> _sendDocument(XFile file, {bool isVideo = false}) async {
     final l10n = LocalizationHelper.of(context);
     final name = file.name.isNotEmpty
         ? file.name
@@ -391,19 +392,31 @@ class _ConversationDetailScreenState
       return;
     }
     if (!mounted) return;
-    switch (DocumentAttachmentPolicy.check(name: name, sizeBytes: size)) {
+    final extension = DocumentAttachmentPolicy.extensionOf(name);
+    final videoMimeType = VideoAttachmentPolicy.mimeTypes[extension];
+    final limit = isVideo
+        ? VideoAttachmentPolicy.maxBytes
+        : DocumentAttachmentPolicy.maxBytes;
+    final check = !isVideo
+        ? DocumentAttachmentPolicy.check(name: name, sizeBytes: size)
+        : size > limit
+        ? DocumentCheck.tooLarge
+        : size <= 0
+        ? DocumentCheck.empty
+        : videoMimeType == null
+        ? DocumentCheck.unsupportedType
+        : DocumentCheck.accepted;
+    switch (check) {
       case DocumentCheck.tooLarge:
-        _notify(
-          l10n.chatDocumentTooLarge(
-            DocumentAttachmentPolicy.maxBytes ~/ (1024 * 1024),
-          ),
-        );
+        _notify(l10n.chatDocumentTooLarge(limit ~/ (1024 * 1024)));
         return;
       case DocumentCheck.empty:
         _notify(l10n.chatDocumentEmpty);
         return;
       case DocumentCheck.unsupportedType:
-        _notify(l10n.chatDocumentUnsupported);
+        _notify(
+          isVideo ? l10n.chatVideoUnsupported : l10n.chatDocumentUnsupported,
+        );
         return;
       case DocumentCheck.accepted:
         break;
@@ -432,7 +445,6 @@ class _ConversationDetailScreenState
       }
     }
     if (!mounted) return;
-    final ext = DocumentAttachmentPolicy.extensionOf(name);
     await _sendFiles(
       [path],
       MessageType.file,
@@ -443,7 +455,9 @@ class _ConversationDetailScreenState
           url: path,
           name: name,
           size: size,
-          mimeType: DocumentAttachmentPolicy.mimeTypes[ext],
+          mimeType: isVideo
+              ? videoMimeType
+              : DocumentAttachmentPolicy.mimeTypes[extension],
         ),
       ],
     );
@@ -467,6 +481,7 @@ class _ConversationDetailScreenState
     ValueChanged<double> onProgress,
   ) {
     final mediaId = document.mediaId;
+    final thread = ref.read(threadProvider(widget.conversationId).notifier);
     return ref
         .read(documentFileServiceProvider)
         .obtain(
@@ -474,12 +489,11 @@ class _ConversationDetailScreenState
           fileName: document.name,
           mediaId: mediaId,
           expectedSize: document.sizeBytes,
+          playbackScope: document.isVideo ? thread.playbackScope : null,
           onProgress: onProgress,
           renewUrl: mediaId == null
               ? null
-              : () => ref
-                    .read(threadProvider(widget.conversationId).notifier)
-                    .refreshAttachmentUrl(mediaId),
+              : () => thread.refreshAttachmentUrl(mediaId),
         );
   }
 
@@ -858,7 +872,7 @@ class _ConversationDetailScreenState
               conversationId: widget.conversationId,
               eligible:
                   (entry?.isSupport == true || entry?.ticketId != null) &&
-                  peerRole == 'Client',
+                  entry?.peerRole?.canBeCalledBySupport == true,
             ),
             peerRole: peerRole,
             orderNumber: entry?.orderNumber,
@@ -1006,6 +1020,7 @@ class _ConversationDetailScreenState
               onTyping: _typingChanged,
               onPickImages: _sendImages,
               onPickDocument: _sendDocument,
+              onPickVideo: (file) => _sendDocument(file, isVideo: true),
               onShareLocation:
                   ref.read(currentLocationServiceProvider).isAvailable
                   ? _shareLocation
@@ -1092,9 +1107,9 @@ class _ConversationDetailScreenState
       isLastOfGroup: position.isLast,
       showStatus: index == _lastSentOf(messages),
       showAuthorAlways: true,
-      refreshVoiceSource: () => ref
+      resolveVoiceSource: (source) => ref
           .read(threadProvider(widget.conversationId).notifier)
-          .refreshVoiceSource(message.id),
+          .cachedVoiceSource(message.id, source),
       onTapQuote: _scrollToMessage,
       onOpenGallery: _openGallery,
       onOpenDocument: _openDocument,

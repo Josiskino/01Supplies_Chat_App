@@ -10,6 +10,7 @@ import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/platform/platform_ui_provider.dart';
 import '../../../../core/utils/document_attachment_policy.dart';
 import '../../../../core/utils/localization_helper.dart';
+import '../../../../core/utils/video_attachment_policy.dart';
 import '../../../shared/models/conversation_view_data.dart';
 
 /// Zone de saisie d'un message, présentation mobile.
@@ -27,6 +28,7 @@ class MessageComposer extends ConsumerStatefulWidget {
     this.onRecordVoice,
     this.onPickImages,
     this.onPickDocument,
+    this.onPickVideo,
     this.onShareLocation,
     this.onTyping,
     this.initialText = '',
@@ -54,6 +56,7 @@ class MessageComposer extends ConsumerStatefulWidget {
 
   /// Sends a document (PDF, Office file…) chosen in the file picker.
   final ValueChanged<XFile>? onPickDocument;
+  final ValueChanged<XFile>? onPickVideo;
 
   /// "Send my location" entry of the attachment sheet; null hides it (the
   /// platform cannot locate the device).
@@ -162,12 +165,15 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
     final l10n = LocalizationHelper.of(context);
     final isMobile = ui.platform.isMobile;
     final canSendDocuments = widget.onPickDocument != null;
+    final canSendVideos = widget.onPickVideo != null;
+    final videoIndex = (isMobile ? 2 : 1) + (canSendDocuments ? 1 : 0);
     final shareLocation = widget.onShareLocation;
     final labels = [
       if (isMobile) ...['Photothèque', 'Prendre une photo'],
       if (!isMobile) l10n.chatAttachChooseImages,
       if (canSendDocuments)
         isMobile ? l10n.chatAttachDocument : l10n.chatAttachChooseDocument,
+      if (canSendVideos) l10n.chatAttachVideo,
       if (shareLocation != null) l10n.chatShareLocation,
     ];
     final imageOptions = isMobile ? 2 : 1;
@@ -183,6 +189,10 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
     }
     if (canSendDocuments && choice == imageOptions) {
       await _pickDocument(context);
+      return;
+    }
+    if (canSendVideos && choice == videoIndex) {
+      await _pickVideo(context, isMobile: isMobile);
       return;
     }
 
@@ -206,6 +216,36 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
       overlays.notify(
         context: context,
         message: 'Impossible d’accéder aux photos.',
+        isError: true,
+      );
+    }
+  }
+
+  Future<void> _pickVideo(
+    BuildContext context, {
+    required bool isMobile,
+  }) async {
+    final overlays = ref.read(platformUiProvider).overlays;
+    final l10n = LocalizationHelper.of(context);
+    try {
+      final file = isMobile
+          ? await ImagePicker().pickVideo(source: ImageSource.gallery)
+          : await files.openFile(
+              acceptedTypeGroups: [
+                files.XTypeGroup(
+                  label: l10n.chatAttachVideo,
+                  extensions: VideoAttachmentPolicy.mimeTypes.keys.toList(),
+                  mimeTypes: VideoAttachmentPolicy.mimeTypes.values.toList(),
+                  uniformTypeIdentifiers: const ['public.movie'],
+                ),
+              ],
+            );
+      if (mounted && file != null) widget.onPickVideo?.call(file);
+    } catch (_) {
+      if (!context.mounted) return;
+      overlays.notify(
+        context: context,
+        message: l10n.chatDocumentPickFailed,
         isError: true,
       );
     }

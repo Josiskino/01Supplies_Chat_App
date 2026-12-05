@@ -56,6 +56,54 @@ final class MediaDataSourceProvider
 
 String _$mediaDataSourceHash() => r'9eaec1d20457d1865397fd6f6eb954dd17087458';
 
+@ProviderFor(privateVideoUpload)
+final privateVideoUploadProvider = PrivateVideoUploadProvider._();
+
+final class PrivateVideoUploadProvider
+    extends
+        $FunctionalProvider<
+          PrivateVideoUpload,
+          PrivateVideoUpload,
+          PrivateVideoUpload
+        >
+    with $Provider<PrivateVideoUpload> {
+  PrivateVideoUploadProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'privateVideoUploadProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$privateVideoUploadHash();
+
+  @$internal
+  @override
+  $ProviderElement<PrivateVideoUpload> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  PrivateVideoUpload create(Ref ref) {
+    return privateVideoUpload(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(PrivateVideoUpload value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<PrivateVideoUpload>(value),
+    );
+  }
+}
+
+String _$privateVideoUploadHash() =>
+    r'4eeef3c13ab668f0aad0dbd83a6f415d842b6a02';
+
 @ProviderFor(mediaRepository)
 final mediaRepositoryProvider = MediaRepositoryProvider._();
 
