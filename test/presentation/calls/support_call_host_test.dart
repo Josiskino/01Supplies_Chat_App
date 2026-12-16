@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,10 @@ import 'package:supplies_chat_app/core/calls/support_call_host.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/providers/auth/auth_provider.dart';
 import 'package:supplies_chat_app/flavors.dart';
+import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/voice_track.dart';
+import 'package:supplies_chat_app/presentation/shared/models/conversation_view_data.dart';
+
+import '../conversation_detail/voice_note_playback_test.dart' show FakePlayback;
 
 class _Controller extends SupportCallController {
   @override
@@ -97,6 +103,97 @@ void main() {
       ),
     ),
   );
+
+  const note = VoiceNoteData(
+    duration: Duration(seconds: 9),
+    waveform: [],
+    source: 'recording',
+  );
+
+  SupportCall callback() {
+    final offer = _vendorOffer('out', 'Vendor');
+    return SupportCall(
+      id: offer.id,
+      caller: offer.caller,
+      context: offer.context,
+      status: SupportCallStatus.ringing,
+      createdAt: offer.createdAt,
+      expiresAt: offer.expiresAt,
+      isCallback: true,
+      agentId: 'agent',
+    );
+  }
+
+  testWidgets('a callback interrupts playback until the agent hangs up', (
+    tester,
+  ) async {
+    await mountHost(tester);
+    final player = FakePlayback();
+    final track = VoiceTrack(note, () => player);
+    addTearDown(track.dispose);
+    await track.toggle();
+    await tester.pump();
+    expect(track.playing, isTrue);
+    final outgoing = callback();
+    controller.update(active: outgoing);
+    await tester.pump();
+    expect(track.playing, isFalse);
+    controller.update(
+      active: outgoing.copyWith(
+        status: SupportCallStatus.accepted,
+        acceptedHere: false,
+      ),
+    );
+    await track.toggle();
+    await tester.pump();
+    expect(player.plays, 1);
+    controller.update();
+    await tester.pump();
+    expect(player.plays, 1);
+    await track.toggle();
+    expect(player.plays, 2);
+  });
+
+  testWidgets('a late note download cannot take audio from an outgoing call', (
+    tester,
+  ) async {
+    await mountHost(tester);
+    final loaded = Completer<String?>();
+    final player = FakePlayback();
+    final track = VoiceTrack(note, () => player)
+      ..resolve = (_) => loaded.future;
+    addTearDown(track.dispose);
+    final pending = track.toggle();
+    controller.update(active: callback());
+    loaded.complete('file');
+    await pending;
+    expect(player.plays, 0);
+    controller.update();
+  });
+
+  testWidgets('an offer alone does not interrupt a note, accepting it does', (
+    tester,
+  ) async {
+    await mountHost(tester);
+    final player = FakePlayback();
+    final track = VoiceTrack(note, () => player);
+    addTearDown(track.dispose);
+    await track.toggle();
+    final incoming = _vendorOffer('id', 'Vendor');
+    controller.update(active: incoming, offers: [incoming]);
+    await tester.pump();
+    expect(track.playing, isTrue);
+    controller.update(
+      active: incoming.copyWith(
+        status: SupportCallStatus.accepted,
+        agentId: 'agent',
+        acceptedHere: true,
+      ),
+    );
+    await tester.pump();
+    expect(track.playing, isFalse);
+    controller.update();
+  });
 
   testWidgets('shows a second vendor call after the first is withdrawn', (
     tester,

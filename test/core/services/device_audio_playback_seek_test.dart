@@ -12,6 +12,18 @@ class _FakeAudioPlayer extends Fake implements AudioPlayer {
   final playedFrom = <Duration?>[];
   final seeks = <Duration>[];
   int resumes = 0;
+  int stops = 0;
+  final positions = StreamController<Duration>.broadcast(sync: true);
+
+  @override
+  Stream<Duration> get onPositionChanged => positions.stream;
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    _state = PlayerState.stopped;
+    positions.add(Duration.zero);
+  }
 
   @override
   PlayerState get state => _state;
@@ -49,6 +61,47 @@ class _FakeAudioPlayer extends Fake implements AudioPlayer {
 const _url = 'https://example.com/note.m4a';
 
 void main() {
+  test(
+    'a delayed native start releases focus again if a call overtook it',
+    () async {
+      final player = _FakeAudioPlayer()..loading = Completer<void>();
+      addTearDown(player.positions.close);
+      final service = DeviceAudioPlaybackService(player: player);
+      final coordinator = VoicePlaybackCoordinator();
+      await coordinator.activate(service);
+      final loading = service.play(_url);
+      await coordinator.setCallActive(true);
+      expect(player.stops, 1);
+      player.loading!.complete();
+      await loading;
+      expect(player.state, PlayerState.stopped);
+      expect(player.stops, 2);
+    },
+  );
+
+  test(
+    'a call releases native audio focus and preserves the listening position',
+    () async {
+      final player = _FakeAudioPlayer();
+      final service = DeviceAudioPlaybackService(player: player);
+      final coordinator = VoicePlaybackCoordinator();
+      final subscription = service.position.listen((_) {});
+      addTearDown(subscription.cancel);
+      addTearDown(player.positions.close);
+      await coordinator.activate(service);
+      await service.play(_url);
+      player.positions.add(const Duration(seconds: 4));
+      await service.pause();
+      await coordinator.setCallActive(true);
+      expect(player.stops, 1);
+      await coordinator.setCallActive(false);
+      expect(player.playedFrom, hasLength(1));
+      await service.play(_url);
+      expect(player.playedFrom.last, const Duration(seconds: 4));
+      expect(player.resumes, 0);
+    },
+  );
+
   test('a position picked before the first play is where it starts, '
       'once', () async {
     final player = _FakeAudioPlayer();

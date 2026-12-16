@@ -86,6 +86,8 @@ class VoiceTrack extends ChangeNotifier {
 
   Future<void> toggle() async {
     if (_disposed || loading || unavailable) return;
+    final coordinator = VoicePlaybackCoordinator.shared;
+    if (coordinator.callActive) return;
     final retry = failed;
     final generation = _generation;
     loading = true;
@@ -96,7 +98,6 @@ class VoiceTrack extends ChangeNotifier {
         await _player?.pause();
         return;
       }
-      final coordinator = VoicePlaybackCoordinator.shared;
       final ticket = coordinator.requestPlayback();
       onStarted?.call();
       if (_disposed) return;
@@ -168,7 +169,7 @@ class VoiceTrack extends ChangeNotifier {
   }
 
   Future<void> seek(Duration value) async {
-    if (_disposed) return;
+    if (_disposed || VoicePlaybackCoordinator.shared.callActive) return;
     position = value;
     notifyListeners();
     try {

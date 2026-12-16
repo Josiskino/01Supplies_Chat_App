@@ -20,6 +20,7 @@ import '../platform/app_platform.dart';
 import '../l10n/generated/app_localizations.dart';
 import '../providers/auth/auth_provider.dart';
 import '../services/auth_interceptor.dart';
+import '../services/audio_playback_service.dart';
 import '../utils/app_logger.dart';
 import 'agent_calls.dart';
 import 'calls_sign_out.dart';
@@ -454,6 +455,38 @@ class _SecureMissedCallsSeenStore implements MissedCallsSeenStore {
   );
 }
 
+/// The floating voice player outlives its conversation. Give calls priority
+/// even when restored headlessly or minimized to another screen.
+final _callPlaybackProvider = Provider<void>((ref) {
+  final playback = VoicePlaybackCoordinator.shared;
+  ref.listen(
+    supportCallControllerProvider.select((state) {
+      final call = state.active;
+      if (call == null ||
+          state.identity == null ||
+          call.agentId != state.identity) {
+        return false;
+      }
+      // On callbacks acceptedHere refers to the customer, not the agent.
+      if (call.isCallback) return call.isActive;
+      return call.status == SupportCallStatus.accepted &&
+          call.acceptedHere != false;
+    }),
+    (_, active) {
+      unawaited(
+        playback.setCallActive(active).catchError((Object error) {
+          _logDiagnostic(
+            'interrupt_voice_note',
+            detail: error.runtimeType.toString(),
+          );
+        }),
+      );
+    },
+    fireImmediately: true,
+  );
+  ref.onDispose(() => unawaited(playback.setCallActive(false)));
+});
+
 final _withdrawnOfferRingingProvider = Provider<void>((ref) {
   final withdrawn = <String>{};
   ref.listen(supportCallControllerProvider, (previous, next) {
@@ -499,6 +532,7 @@ final _withdrawnOfferRingingProvider = Provider<void>((ref) {
 void restoreSupportCallsHeadless(ProviderContainer container) {
   if (_enabled && _url.isNotEmpty) {
     // Call sounds follow the controller, with or without a Flutter view.
+    container.read(_callPlaybackProvider);
     container.read(supportCallCuesProvider);
     container.read(_withdrawnOfferRingingProvider);
     unawaited(container.read(supportCallControllerProvider.notifier).restore());
@@ -622,6 +656,7 @@ class _SupportCallLifecycleState extends ConsumerState<_SupportCallLifecycle>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(_callPlaybackProvider);
     ref.watch(supportCallCuesProvider);
     ref.watch(_withdrawnOfferRingingProvider);
     final calls = ref.watch(agentCallsProvider);
