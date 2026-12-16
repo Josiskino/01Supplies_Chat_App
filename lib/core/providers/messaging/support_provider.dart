@@ -594,9 +594,11 @@ class SupportQueue extends _$SupportQueue {
     final entry = entries
         .where((entry) => entry.conversationId == id)
         .firstOrNull;
-    if (entry != null) {
-      _queueUnreadCache[id] = (revision: entry.date, count: 0);
-    }
+    if (entry == null) return;
+    _queueUnreadCache[id] = (revision: entry.date, count: 0);
+    // The open thread marks reads after a build. Publishing an already-read
+    // row would rebuild the thread and trigger another read.
+    if (entry.unreadCount == 0) return;
     state = AsyncData([
       for (final entry in entries)
         if (entry.conversationId == id) _withUnread(entry, 0) else entry,
@@ -697,6 +699,7 @@ class SupportQueue extends _$SupportQueue {
           isUnclaimed: entry.isUnclaimed,
           orderNumber: entry.orderNumber,
           isGeneralSupport: entry.isGeneralSupport,
+          isDirectCustomerSupport: entry.isDirectCustomerSupport,
         ),
       );
     }
@@ -751,6 +754,7 @@ class SupportQueue extends _$SupportQueue {
     isUnclaimed: entry.isUnclaimed,
     orderNumber: entry.orderNumber,
     isGeneralSupport: entry.isGeneralSupport,
+    isDirectCustomerSupport: entry.isDirectCustomerSupport,
   );
 
   /// Rejoint un ticket, puis recharge la file pour refléter la participation.

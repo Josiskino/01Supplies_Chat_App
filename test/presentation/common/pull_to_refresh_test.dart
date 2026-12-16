@@ -14,6 +14,7 @@ import 'package:supplies_chat_app/core/utils/refresh_gate.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
+import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/sticky_date_list.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/conversations_screen.dart';
 
 import '../../helpers/test_environment.dart';
@@ -233,9 +234,16 @@ void main() {
       );
     }
 
+    Finder threadScrollView() => find.descendant(
+      of: find.byType(StickyDateList),
+      matching: find.byWidgetPredicate(
+        (w) => w is ScrollView && w.scrollDirection == Axis.vertical,
+      ),
+    );
+
     /// Pull-down at the visual top of the reversed list.
     Future<void> pullThread(WidgetTester tester) async {
-      await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+      await tester.fling(threadScrollView(), const Offset(0, 400), 1000);
       await settleIndicator(tester);
     }
 
@@ -244,7 +252,7 @@ void main() {
     ) async {
       await pumpThread(tester, AppPlatform.android);
       expect(find.byType(RefreshIndicator), findsOneWidget);
-      expect(tester.widget<ListView>(find.byType(ListView)).reverse, isTrue);
+      expect(tester.widget<ScrollView>(threadScrollView()).reverse, isTrue);
 
       await pullThread(tester);
       expect(thread.refreshes, 1);

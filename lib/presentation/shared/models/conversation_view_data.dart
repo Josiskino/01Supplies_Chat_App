@@ -83,7 +83,7 @@ class ConversationListItemData {
   /// Un appel manqué s'affiche avec une icône dédiée à la place de l'aperçu.
   final bool isMissedCall;
 
-  /// Human order number shown in parentheses after [name], when known.
+  /// Linked order reference. It is not part of the contact name.
   final String? orderNumber;
 
   /// Who owns the support request, rendered as a discreet pill.
@@ -371,6 +371,7 @@ class ChatDocumentData {
     this.mediaId,
     this.sizeBytes,
     this.mimeType,
+    this.isVideo = false,
     this.unavailable = false,
   });
 
@@ -381,6 +382,7 @@ class ChatDocumentData {
         mediaId: file.mediaId,
         sizeBytes: file.size,
         mimeType: file.mimeType,
+        isVideo: file.kind == AttachmentKind.video,
         unavailable: file.unavailable || file.url.isEmpty,
       );
 
@@ -394,6 +396,7 @@ class ChatDocumentData {
   final String? mediaId;
   final int? sizeBytes;
   final String? mimeType;
+  final bool isVideo;
 
   /// The server cannot serve this file any more.
   final bool unavailable;

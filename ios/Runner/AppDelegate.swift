@@ -3,6 +3,7 @@ import UIKit
 import PushKit
 import CallKit
 import AVFAudio
+import Speech
 import WebRTC
 import Security
 import flutter_callkit_incoming
@@ -16,6 +17,7 @@ import UserNotifications
   private var supportAlertToken: String?
   private var supportRegistry: PKPushRegistry?
   private var supportChannel: FlutterMethodChannel?
+  private let voiceTranscriber = LocalVoiceTranscriber()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -23,6 +25,7 @@ import UserNotifications
     callsEngine.run()
     GeneratedPluginRegistrant.register(with: callsEngine)
     configureSupportCalls(callsEngine.binaryMessenger)
+    voiceTranscriber.install(callsEngine.binaryMessenger)
     UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -248,5 +251,100 @@ class SupportSceneDelegate: FlutterSceneDelegate {
     self.window = window
     window.makeKeyAndVisible()
     super.scene(scene, willConnectTo: session, options: connectionOptions)
+  }
+}
+
+/// Transcribes private, cached files only. No microphone or network fallback.
+private final class LocalVoiceTranscriber {
+  private var channel: FlutterMethodChannel?
+  private var task: SFSpeechRecognitionTask?
+  private var requestID: String?
+  private var pendingResult: FlutterResult?
+  private var engines: [String: SFSpeechRecognizer] = [:]
+
+  func install(_ messenger: FlutterBinaryMessenger) {
+    let bridge = FlutterMethodChannel(
+      name: "com.zeroonesupplies.chat/voice-transcription", binaryMessenger: messenger)
+    channel = bridge
+    bridge.setMethodCallHandler { [weak self] call, result in
+      guard let self, let args = call.arguments as? [String: String] else {
+        result(nil)
+        return
+      }
+      switch call.method {
+      case "available":
+        result(self.engine(args["language"]) != nil)
+      case "transcribe":
+        self.transcribe(args, result: result)
+      case "cancel":
+        if let id = args["id"] { self.finish(id: id, text: nil) }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func engine(_ language: String?) -> SFSpeechRecognizer? {
+    guard let language, ["fr-FR", "en-US"].contains(language) else { return nil }
+    let status = SFSpeechRecognizer.authorizationStatus()
+    guard status == .authorized || status == .notDetermined else { return nil }
+    guard let engine = engines[language] ?? SFSpeechRecognizer(locale: Locale(identifier: language)),
+      engine.supportsOnDeviceRecognition, engine.isAvailable else { return nil }
+    engines[language] = engine
+    return engine
+  }
+
+  private func transcribe(_ args: [String: String], result: @escaping FlutterResult) {
+    guard let id = args["id"], let path = args["path"], requestID == nil,
+      engine(args["language"]) != nil, path.hasPrefix("/") else {
+      result(nil)
+      return
+    }
+    let location = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
+    let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+    let roots = [cache, FileManager.default.temporaryDirectory].compactMap { $0 }
+    guard roots.contains(where: {
+      location.path.hasPrefix($0.resolvingSymlinksInPath().standardizedFileURL.path + "/")
+    }), FileManager.default.isReadableFile(atPath: location.path) else {
+      result(nil)
+      return
+    }
+    requestID = id
+    pendingResult = result
+    SFSpeechRecognizer.requestAuthorization { [weak self] status in
+      DispatchQueue.main.async {
+        guard let self, self.requestID == id else { return }
+        guard status == .authorized, let local = self.engine(args["language"]) else {
+          self.finish(id: id, text: nil)
+          return
+        }
+        let request = SFSpeechURLRecognitionRequest(url: location)
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = false
+        self.task = local.recognitionTask(with: request) { [weak self] response, error in
+          DispatchQueue.main.async {
+            if let response, response.isFinal {
+              self?.finish(id: id, text: response.bestTranscription.formattedString)
+            } else if error != nil {
+              self?.finish(id: id, text: nil)
+            }
+          }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in
+          self?.finish(id: id, text: nil)
+        }
+      }
+    }
+  }
+
+  private func finish(id: String, text: String?) {
+    guard requestID == id else { return }
+    requestID = nil
+    if text == nil { task?.cancel() }
+    task = nil
+    let complete = pendingResult
+    pendingResult = nil
+    complete?(text)
   }
 }

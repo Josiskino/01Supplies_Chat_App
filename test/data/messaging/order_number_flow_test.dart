@@ -404,6 +404,13 @@ void main() {
           .map((c) => c.id)
           .toList();
       expect(ids(), ['a', 'b']);
+      expect(
+        find.descendant(
+          of: find.byType(ConversationListPanel),
+          matching: find.byKey(ConversationTitle.orderKey),
+        ),
+        findsNothing,
+      );
 
       final search = find.descendant(
         of: find.byType(ConversationListPanel),
@@ -463,12 +470,13 @@ void main() {
       await tester.pump();
       expect(find.text('Aline'), findsOneWidget);
       expect(find.text('Bruno'), findsOneWidget);
-      expect(find.byKey(ConversationTitle.orderKey), findsOneWidget);
+      expect(find.byKey(ConversationTitle.orderKey), findsNothing);
 
       await tester.enterText(find.byType(TextField).first, 'AB12CD');
       await tester.pump();
       expect(find.text('Aline'), findsOneWidget);
       expect(find.text('Bruno'), findsNothing);
+      expect(find.byKey(ConversationTitle.orderKey), findsNothing);
     });
   });
 }

@@ -25,7 +25,7 @@ enum InboxDensity {
 /// workspace column.
 ///
 /// Layout, top to bottom:
-/// - name, then the order number in grey, then the time;
+/// - contact name and time;
 /// - the support ownership pill, the preview, then the unread counter.
 ///
 /// Every row of a given density has the same height whatever its content: the
@@ -39,6 +39,12 @@ class InboxConversationTile extends StatefulWidget {
     required this.onTap,
     this.density = InboxDensity.mobile,
     this.isSelected = false,
+    this.isPinned = false,
+    this.isMuted = false,
+    this.isManuallyUnread = false,
+    this.typing = false,
+    this.draft = '',
+    this.onContextMenu,
     this.showChevron = false,
     this.appleTypography = false,
     this.ringColor,
@@ -48,6 +54,12 @@ class InboxConversationTile extends StatefulWidget {
   final VoidCallback onTap;
   final InboxDensity density;
   final bool isSelected;
+  final bool isPinned;
+  final bool isMuted;
+  final bool isManuallyUnread;
+  final bool typing;
+  final String draft;
+  final VoidCallback? onContextMenu;
 
   /// iOS list convention: a faint chevron next to the time.
   final bool showChevron;
@@ -73,7 +85,9 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
     final isDark = theme.brightness == Brightness.dark;
     final data = widget.data;
     final scaler = MediaQuery.textScalerOf(context);
-    final hasUnread = data.unreadCount > 0 || data.hasUnread;
+    final hasUnread =
+        data.unreadCount > 0 || data.hasUnread || widget.isManuallyUnread;
+    final draft = widget.draft.trim().replaceAll(RegExp(r'\s+'), ' ');
 
     final base = theme.textTheme.bodyMedium ?? const TextStyle();
     final nameStyle = base
@@ -89,15 +103,6 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
           color: theme.colorScheme.onSurface,
           letterSpacing: _isDesktop ? 0 : -0.2,
         );
-    final orderStyle = nameStyle.copyWith(
-      fontSize: _isDesktop ? 11.5 : 13,
-      fontWeight: FontWeight.w400,
-      letterSpacing: 0,
-      color: DesignTokens.getTextColorWithOpacity(
-        context,
-        DesignTokens.inboxMutedOpacity,
-      ),
-    );
     final previewLineHeight = _isDesktop ? 17.0 : 20.0;
     final previewStyle = base
         .merge(widget.appleTypography ? AppleType.subheadline : null)
@@ -173,13 +178,38 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
                   Expanded(
                     child: ConversationTitle(
                       name: data.name,
-                      orderNumber: data.orderNumber,
                       nameStyle: nameStyle,
-                      orderStyle: orderStyle,
-                      maxOrderShare: 0.5,
                     ),
                   ),
                   const SizedBox(width: DesignTokens.spaceS),
+                  if (widget.isMuted) ...[
+                    Icon(
+                      CupertinoIcons.bell_slash_fill,
+                      size: _isDesktop ? 12 : 14,
+                      color: DesignTokens.getTextColorWithOpacity(
+                        context,
+                        DesignTokens.inboxMutedOpacity,
+                      ),
+                      semanticLabel: LocalizationHelper.of(
+                        context,
+                      ).inboxToolsMuted,
+                    ),
+                    const SizedBox(width: DesignTokens.spaceXs),
+                  ],
+                  if (widget.isPinned) ...[
+                    Icon(
+                      CupertinoIcons.pin_fill,
+                      size: _isDesktop ? 12 : 14,
+                      color: DesignTokens.getTextColorWithOpacity(
+                        context,
+                        DesignTokens.inboxMutedOpacity,
+                      ),
+                      semanticLabel: LocalizationHelper.of(
+                        context,
+                      ).inboxPinnedConversation,
+                    ),
+                    const SizedBox(width: DesignTokens.spaceXs),
+                  ],
                   Text(data.timeLabel, style: timeStyle, maxLines: 1),
                   if (widget.showChevron) ...[
                     const SizedBox(width: 2),
@@ -219,7 +249,9 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
                                   ),
                                 ),
                               ),
-                            if (data.isMissedCall)
+                            if (data.isMissedCall &&
+                                !widget.typing &&
+                                draft.isEmpty)
                               WidgetSpan(
                                 alignment: PlaceholderAlignment.middle,
                                 child: Padding(
@@ -233,7 +265,29 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
                                   ),
                                 ),
                               ),
-                            TextSpan(text: data.preview),
+                            if (widget.typing)
+                              TextSpan(
+                                text: LocalizationHelper.of(
+                                  context,
+                                ).inboxToolsTyping,
+                                style: TextStyle(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              )
+                            else if (draft.isNotEmpty) ...[
+                              TextSpan(
+                                text: LocalizationHelper.of(
+                                  context,
+                                ).inboxToolsDraft,
+                                style: TextStyle(
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              TextSpan(text: ' · $draft'),
+                            ] else
+                              TextSpan(text: data.preview),
                           ],
                         ),
                         maxLines: previewLines,
@@ -247,6 +301,19 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
                     Padding(
                       padding: const EdgeInsets.only(top: 1),
                       child: InboxUnreadBadge(count: data.unreadCount),
+                    ),
+                  ] else if (widget.isManuallyUnread) ...[
+                    const SizedBox(width: DesignTokens.spaceS),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Icon(
+                        Icons.circle,
+                        size: 11,
+                        color: theme.colorScheme.primary,
+                        semanticLabel: LocalizationHelper.of(
+                          context,
+                        ).inboxToolsUnread,
+                      ),
                     ),
                   ],
                 ],
@@ -269,6 +336,8 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
             button: true,
             child: GestureDetector(
               onTap: widget.onTap,
+              onSecondaryTap: widget.onContextMenu,
+              onLongPress: widget.onContextMenu,
               behavior: HitTestBehavior.opaque,
               child: AnimatedContainer(
                 duration: DesignTokens.durationFast,

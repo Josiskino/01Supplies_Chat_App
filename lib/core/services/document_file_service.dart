@@ -50,7 +50,8 @@ class DocumentFileService {
     required this.isDesktop,
     Dio? dio,
     Future<Directory> Function()? cacheRoot,
-  }) : _dio = dio ?? Dio(),
+  }) : _dio =
+           dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15))),
        _cacheRoot = cacheRoot ?? getTemporaryDirectory;
 
   final bool isDesktop;
@@ -60,6 +61,7 @@ class DocumentFileService {
   final Dio _dio;
   final Future<Directory> Function() _cacheRoot;
   final _logger = AppLogger();
+  final _playbackDownloads = <String, Future<File>>{};
 
   /// Whether [source] is a local file (an outgoing upload) rather than a URL.
   static bool isLocal(String source) {
@@ -98,6 +100,7 @@ class DocumentFileService {
     Future<String?> Function()? renewUrl,
     void Function(double progress)? onProgress,
     CancelToken? cancelToken,
+    String? playbackScope,
   }) async {
     if (isLocal(source)) {
       final local = File(
@@ -110,8 +113,11 @@ class DocumentFileService {
     final Directory folder;
     try {
       final root = await _cacheRoot();
+      final namespace = playbackScope == null
+          ? 'chat_documents'
+          : 'chat_playback/${safeFileName(playbackScope)}';
       folder = Directory(
-        '${root.path}${Platform.pathSeparator}chat_documents'
+        '${root.path}${Platform.pathSeparator}$namespace'
         '${Platform.pathSeparator}${cacheKeyOf(url: source, mediaId: mediaId)}',
       );
       await folder.create(recursive: true);
@@ -127,15 +133,76 @@ class DocumentFileService {
           (expectedSize == null ||
               expectedSize <= 0 ||
               length == expectedSize)) {
+        if (playbackScope != null) {
+          try {
+            await target.setLastModified(DateTime.now());
+          } on FileSystemException {
+            // The cache remains usable without a recent-use timestamp.
+          }
+        }
         onProgress?.call(1);
         return target;
       }
     }
 
-    final partial = File('${target.path}.part');
+    if (playbackScope == null) {
+      return _download(
+        target,
+        source,
+        expectedSize: expectedSize,
+        renewUrl: renewUrl,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+      );
+    }
+    final key = target.path;
+    final active = _playbackDownloads[key];
+    if (active != null) {
+      try {
+        final file = await active;
+        onProgress?.call(1);
+        return file;
+      } on DocumentFileException {
+        if (renewUrl == null) rethrow;
+      }
+    }
+    final download = _download(
+      target,
+      source,
+      expectedSize: expectedSize,
+      renewUrl: renewUrl,
+      onProgress: onProgress,
+      cancelToken: cancelToken,
+      cacheForPlayback: true,
+    );
+    _playbackDownloads[key] = download;
+    try {
+      return await download;
+    } finally {
+      if (identical(_playbackDownloads[key], download)) {
+        _playbackDownloads.remove(key);
+      }
+    }
+  }
+
+  Future<File> _download(
+    File target,
+    String source, {
+    required int? expectedSize,
+    required Future<String?> Function()? renewUrl,
+    required void Function(double)? onProgress,
+    required CancelToken? cancelToken,
+    bool cacheForPlayback = false,
+  }) async {
+    final partial = File(
+      '${target.path}.${DateTime.now().microsecondsSinceEpoch}.part',
+    );
     Future<void> fetch(String url) => _dio.download(
       url,
       partial.path,
+      options: cacheForPlayback
+          ? Options(receiveTimeout: const Duration(seconds: 30))
+          : null,
       cancelToken: cancelToken,
       deleteOnError: true,
       onReceiveProgress: (received, total) {
@@ -159,8 +226,8 @@ class DocumentFileService {
         }
         await fetch(fresh);
       }
-      if (await target.exists()) await target.delete();
       await partial.rename(target.path);
+      if (cacheForPlayback) await _prunePlayback(target);
       return target;
     } on DocumentFileException {
       rethrow;
@@ -173,6 +240,38 @@ class DocumentFileService {
       throw DocumentFileException(DocumentFailureKind.download, e);
     } on FileSystemException catch (e) {
       throw DocumentFileException(DocumentFailureKind.storage, e);
+    } finally {
+      try {
+        if (await partial.exists()) await partial.delete();
+      } on FileSystemException {
+        // The platform may already have reclaimed the temporary directory.
+      }
+    }
+  }
+
+  Future<void> _prunePlayback(File newest) async {
+    const maxBytes = 250 * 1024 * 1024;
+    try {
+      final root = newest.parent.parent.parent;
+      final files = <(File, FileStat)>[];
+      await for (final item in root.list(recursive: true, followLinks: false)) {
+        if (item is File &&
+            item.path != newest.path &&
+            !item.path.endsWith('.part')) {
+          files.add((item, await item.stat()));
+        }
+      }
+      files.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
+      var bytes = await newest.length();
+      for (final (file, stat) in files) {
+        if (bytes + stat.size <= maxBytes) {
+          bytes += stat.size;
+        } else {
+          await file.delete();
+        }
+      }
+    } on FileSystemException {
+      // Another reader or the platform may have removed an entry.
     }
   }
 

@@ -167,6 +167,7 @@ abstract interface class PlatformShell {
     required String title,
     required Widget body,
     Widget? titleWidget,
+    PlatformAction? leadingAction,
     List<PlatformAction> actions,
     Color? backgroundColor,
     bool resizeToAvoidBottomInset,
@@ -262,6 +263,7 @@ abstract interface class PlatformOverlays {
     required BuildContext context,
     required String title,
     required List<String> labels,
+    List<IconData>? leadingIcons,
     int? selectedIndex,
   });
 

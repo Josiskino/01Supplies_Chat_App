@@ -20,6 +20,10 @@ class ApiEndpoints {
   static const String users = 'users';
   static String userById(String id) => 'users/$id';
 
+  //**** STORES *****//
+  /// Back-office store listing (`stores.read.any`, granted to support).
+  static const String stores = 'stores';
+
   //**** MESSAGING *****//
   // Le module messaging est partagé avec les apps client et livreur.
   //

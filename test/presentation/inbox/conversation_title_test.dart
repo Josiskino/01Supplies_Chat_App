@@ -215,8 +215,8 @@ void main() {
 
     for (final density in InboxDensity.values) {
       for (final brightness in Brightness.values) {
-        testWidgets('${density.name} ${brightness.name}: name + order, '
-            'time and badge fit', (tester) async {
+        testWidgets('${density.name} ${brightness.name}: only the name, '
+            'time and badge appear on order tickets', (tester) async {
           await tester.pumpWidget(
             _app(
               Center(
@@ -234,7 +234,8 @@ void main() {
           );
 
           expect(find.text(_longName), findsOneWidget);
-          _expectOrderVisible(tester);
+          expect(find.byKey(ConversationTitle.orderKey), findsNothing);
+          expect(find.textContaining('12CD'), findsNothing);
           expect(find.text('12:10'), findsOneWidget);
           expect(find.text('3'), findsOneWidget);
           final name = _paragraph(
@@ -382,19 +383,25 @@ void main() {
   });
 
   group('conversation header', () {
-    Future<void> pumpHeader(WidgetTester tester, String? orderNumber) async {
-      tester.view.physicalSize = const Size(390, 844);
+    Future<void> pumpHeader(
+      WidgetTester tester,
+      String? orderNumber, {
+      double width = 390,
+      AppPlatform platform = AppPlatform.ios,
+    }) async {
+      tester.view.physicalSize = Size(width, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            appPlatformProvider.overrideWithValue(AppPlatform.ios),
+            appPlatformProvider.overrideWithValue(platform),
             supportQueueProvider.overrideWith(
               () => _StubQueue([
                 ConversationListEntry(
                   conversationId: 'c1',
                   title: _longName,
+                  peerRole: UserRole.client,
                   preview: 'Bonjour',
                   date: DateTime(2026, 11, 14),
                   isSupport: true,
@@ -421,30 +428,42 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('shows the order number after an ellipsized, 16 pt name', (
-      tester,
-    ) async {
-      await pumpHeader(tester, _order);
+    for (final platform in [AppPlatform.android, AppPlatform.ios]) {
+      testWidgets(
+        '${platform.name}: the complete order is below the header, separate from the name',
+        (tester) async {
+          await pumpHeader(
+            tester,
+            '  $_order  ',
+            width: 320,
+            platform: platform,
+          );
+          final name = find.byKey(ConversationTitle.nameKey);
+          final order = find.text('Commande $_order');
+          expect(name, findsOneWidget);
+          expect(find.byKey(ConversationTitle.orderKey), findsNothing);
+          expect(order, findsOneWidget);
+          expect(
+            tester.getTopLeft(order).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(find.text('Client')).dy),
+          );
+          expect(_paragraph(tester, order).didExceedMaxLines, isFalse);
+          expect(tester.getRect(order).right, lessThanOrEqualTo(320));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
 
-      final nameFinder = find.byKey(ConversationTitle.nameKey);
-      final orderFinder = find.byKey(ConversationTitle.orderKey);
-      expect(nameFinder, findsOneWidget);
-      _expectOrderVisible(tester);
-
-      final name = tester.widget<Text>(nameFinder);
-      final order = tester.widget<Text>(orderFinder);
-      expect(name.style!.fontSize, 16, reason: 'reduced from 17 pt');
-      expect(order.style!.fontSize, lessThan(16));
-      expect(order.style!.color!.a, lessThan(1));
-      expect(_paragraph(tester, nameFinder).didExceedMaxLines, isTrue);
-      expect(tester.getRect(orderFinder).right, lessThanOrEqualTo(390));
-      expect(tester.takeException(), isNull);
+    testWidgets('blank order references do not reserve a row', (tester) async {
+      await pumpHeader(tester, '   ');
+      expect(find.textContaining('Commande'), findsNothing);
     });
 
     testWidgets('without a linked order the header shows the name only', (
       tester,
     ) async {
       await pumpHeader(tester, null);
+      expect(find.textContaining('Commande'), findsNothing);
       expect(find.byKey(ConversationTitle.nameKey), findsOneWidget);
       expect(find.byKey(ConversationTitle.orderKey), findsNothing);
     });

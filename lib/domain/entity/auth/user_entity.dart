@@ -11,6 +11,7 @@ class UserEntity {
     this.phones = const [],
     this.avatarUrl,
     this.isVerified = false,
+    this.roles = const [],
   });
 
   final String id;
@@ -27,6 +28,10 @@ class UserEntity {
   final List<String> phones;
   final String? avatarUrl;
   final bool isVerified;
+
+  /// Every known role of the account, primary first. An account can be both a
+  /// client and a vendor; [role] keeps only the primary one.
+  final List<UserRole> roles;
 
   /// Nom d'affichage, avec repli sur l'adresse e-mail.
   ///
@@ -59,6 +64,7 @@ class UserEntity {
     List<String>? phones,
     String? avatarUrl,
     bool? isVerified,
+    List<UserRole>? roles,
   }) {
     return UserEntity(
       id: id ?? this.id,
@@ -69,6 +75,7 @@ class UserEntity {
       phones: phones ?? this.phones,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       isVerified: isVerified ?? this.isVerified,
+      roles: roles ?? this.roles,
     );
   }
 }

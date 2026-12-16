@@ -12,6 +12,7 @@ class UserModel {
     this.phones = const [],
     this.avatar,
     this.isVerified = false,
+    this.roles = const [],
   });
 
   final String id;
@@ -22,6 +23,9 @@ class UserModel {
   final List<String> phones;
   final String? avatar;
   final bool isVerified;
+
+  /// Every role sent by the API, unknown values included, primary first.
+  final List<String> roles;
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
@@ -37,7 +41,14 @@ class UserModel {
       // `avatar` peut être une URL directe ou un objet média selon l'endpoint.
       avatar: _parseAvatar(json),
       isVerified: json['isVerified'] == true,
+      roles: _parseRoles(json['role']),
     );
+  }
+
+  static List<String> _parseRoles(Object? raw) {
+    if (raw is String) return [raw];
+    if (raw is List) return raw.whereType<String>().toList();
+    return const [];
   }
 
   /// Messaging profiles expose either one role or an ordered role array.
@@ -96,5 +107,6 @@ class UserModel {
     phones: phones,
     avatarUrl: avatar,
     isVerified: isVerified,
+    roles: roles.map(UserRole.fromWire).nonNulls.toList(),
   );
 }

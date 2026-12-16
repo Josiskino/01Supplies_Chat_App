@@ -158,6 +158,6 @@ class AuthStatusNotifier extends _$AuthStatusNotifier {
   /// données du compte sortant ne doivent pas survivre au suivant.
   void _resetSessionData() {
     ref.invalidate(supportQueueProvider);
-    ref.invalidate(contactsProvider);
+    ref.invalidate(directorySourcesProvider);
   }
 }

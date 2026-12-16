@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import '../../../../core/services/audio_recording_service.dart';
-
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
@@ -9,25 +7,30 @@ import 'package:flutter/services.dart';
 
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
+import '../../../../core/l10n/generated/app_localizations_fr.dart';
+import '../../../../core/services/audio_playback_service.dart';
+import '../../../../core/services/audio_recording_service.dart';
+import '../../../../core/utils/localization_helper.dart';
 import '../../../shared/models/conversation_view_data.dart';
+import 'voice_capture_gesture.dart';
+import 'voice_note_bubble.dart';
 
-/// Barre d'enregistrement d'une note vocale, en remplacement du composer.
-///
-/// Reprend le geste de WhatsApp : un point rouge qui pulse, le temps qui court,
-/// « Glisser pour annuler » à gauche, et l'envoi à droite.
-///
+/// Holds an unfinished recording until explicitly sent or discarded.
 class VoiceRecorderBar extends StatefulWidget {
   const VoiceRecorderBar({
     super.key,
     required this.onSend,
     required this.onCancel,
+    this.gesture,
     this.sessionFactory,
+    this.previewFactory,
   });
 
-  /// Reçoit la note et le **chemin du fichier** capturé, à téléverser.
   final void Function(VoiceNoteData note, String filePath) onSend;
   final VoidCallback onCancel;
+  final VoiceCaptureGesture? gesture;
   final VoiceRecordingSession Function()? sessionFactory;
+  final AudioPlaybackService Function()? previewFactory;
 
   @override
   State<VoiceRecorderBar> createState() => _VoiceRecorderBarState();
@@ -35,86 +38,114 @@ class VoiceRecorderBar extends StatefulWidget {
 
 class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  /// Intervalle entre deux amplitudes — la cadence d'un vrai flux de capture.
-  static const Duration _sampleInterval = Duration(milliseconds: 80);
-
+  static const _sampleInterval = Duration(milliseconds: 80);
+  final _waveform = <double>[];
+  late final VoiceRecordingSession _session;
+  late final Ticker _ticker;
   Timer? _timer;
   Duration _elapsed = Duration.zero;
-  final List<double> _waveform = [];
-
-  late final VoiceRecordingSession _session;
-  bool _ready = false;
-  bool _sending = false;
-  bool _sampling = false;
-
-  /// Fraction écoulée depuis la dernière amplitude, entre 0 et 1.
-  ///
-  /// Sans elle, le tracé sautait d'une barre entière tous les dixièmes de
-  /// seconde. Le ticker fait glisser la forme d'onde **entre** deux échantillons
-  /// et le défilement devient continu.
-  late final Ticker _ticker;
   DateTime _lastSample = DateTime.now();
   double _fraction = 0;
+  bool _ready = false;
+  bool _busy = false;
+  bool _sampling = false;
+  bool _ended = false;
+  VoiceNoteData? _preview;
+
+  AppLocalizations get _strings =>
+      AppLocalizations.of(context) ?? AppLocalizationsFr();
+  bool get _holding => widget.gesture?.value == VoiceHoldState.holding;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.gesture?.addListener(_gestureChanged);
     HapticFeedback.mediumImpact();
     _session = widget.sessionFactory?.call() ?? VoiceRecordingSession();
-    unawaited(_startRecording());
     _ticker = createTicker((_) {
       final since = DateTime.now().difference(_lastSample).inMicroseconds;
-      final next = (since / _sampleInterval.inMicroseconds)
-          .clamp(0.0, 1.0)
-          .toDouble();
+      final next = (since / _sampleInterval.inMicroseconds).clamp(0.0, 1.0);
       if (next != _fraction) setState(() => _fraction = next);
-    })..start();
+    });
+    unawaited(_startRecording());
   }
 
   Future<void> _startRecording() async {
     try {
-      final started = await _session.start();
-      if (!mounted || !started) return;
+      await VoicePlaybackCoordinator.shared.pauseActive();
+      if (!mounted || _ended) return;
+      // Permission dialogs can outlive the pointer. Never send on a stale up.
+      if (!await _session.start() || !mounted || _ended) return;
       setState(() => _ready = true);
-      _timer = Timer.periodic(_sampleInterval, (_) => unawaited(_sample()));
+      _setSampling(true);
+      _gestureChanged();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _ended) return;
       _notifyError(error);
-      widget.onCancel();
+      _cancel();
     }
   }
 
+  void _gestureChanged() {
+    if (!mounted || _ended) return;
+    switch (widget.gesture?.value) {
+      case VoiceHoldState.cancelled:
+        _cancel();
+      case VoiceHoldState.released:
+        if (!_ready) {
+          _cancel();
+        } else {
+          unawaited(_finish(review: false));
+        }
+      case VoiceHoldState.locked:
+      case VoiceHoldState.holding:
+        setState(() {});
+      case null:
+        break;
+    }
+  }
+
+  void _setSampling(bool enabled) {
+    _timer?.cancel();
+    if (_ticker.isActive) _ticker.stop();
+    if (!enabled) return;
+    _lastSample = DateTime.now();
+    _ticker.start();
+    _timer = Timer.periodic(_sampleInterval, (_) => unawaited(_sample()));
+  }
+
   Future<void> _sample() async {
-    if (_sampling || !_ready || _sending) return;
+    if (_sampling || !_ready || _busy || _ended || _session.isPaused) return;
     _sampling = true;
     try {
       final level = await _session.amplitude();
-      if (!mounted) return;
+      if (!mounted || _busy || _ended || _session.isPaused) return;
       _lastSample = DateTime.now();
       setState(() {
         _elapsed = _session.elapsed;
-        // Keep capture memory bounded even if a recording lasts several hours.
         if (_waveform.length >= 1500) _waveform.removeRange(0, 750);
         _waveform.add(level);
       });
     } catch (_) {
-      /* An amplitude read must not interrupt capture. */
+      // An amplitude read must not interrupt capture.
     } finally {
       _sampling = false;
     }
   }
 
   void _notifyError(Object error) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          error is VoiceRecordingException
-              ? error.message
-              : 'Impossible d’enregistrer le vocal. Réessayez.',
-        ),
-      ),
-    );
+    final text = switch (error) {
+      VoiceRecordingException(cause: VoiceRecordingFailure.permission) =>
+        _strings.voiceToolsPermission,
+      VoiceRecordingException(cause: VoiceRecordingFailure.tooShort) =>
+        _strings.voiceToolsTooShort,
+      VoiceRecordingException() => _strings.voiceToolsStopped,
+      _ => _strings.voiceToolsFailed,
+    };
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(text)));
   }
 
   @override
@@ -122,119 +153,239 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      _timer?.cancel();
-      unawaited(_session.close());
-      widget.onCancel();
+      _cancel();
     }
+  }
+
+  void _discard() {
+    final path = _preview?.source;
+    _preview = null;
+    if (path != null) unawaited(deleteTemporaryVoiceRecording(path));
+    unawaited(_session.close());
+  }
+
+  void _cancel() {
+    if (_ended) return;
+    _ended = true;
+    _setSampling(false);
+    _discard();
+    widget.onCancel();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.gesture?.removeListener(_gestureChanged);
+    widget.gesture?.reset();
     _ticker.dispose();
     _timer?.cancel();
-    unawaited(_session.close());
+    _discard();
     super.dispose();
   }
 
-  Future<void> _send() async {
-    if (!_ready || _sending) return;
-    setState(() => _sending = true);
-    _timer?.cancel();
+  Future<void> _togglePause() async {
+    if (_busy || !_ready || _ended) return;
+    setState(() => _busy = true);
+    try {
+      if (_session.isPaused) {
+        await _session.resume();
+      } else {
+        await _session.pause();
+      }
+      if (!mounted || _ended) return;
+      _elapsed = _session.elapsed;
+      _setSampling(!_session.isPaused);
+    } catch (error) {
+      if (mounted && !_ended) _notifyError(error);
+    } finally {
+      if (mounted && !_ended) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _finish({required bool review}) async {
+    if (_busy || !_ready || _ended) return;
+    setState(() => _busy = true);
+    _setSampling(false);
     HapticFeedback.lightImpact();
     try {
-      final recording = await _session.finish();
-      if (!mounted) {
-        // Completion after navigation has no outgoing operation to own the file.
-        await deleteTemporaryVoiceRecording(recording.path);
-        return;
-      }
-      widget.onSend(
-        VoiceNoteData(
+      var note = _preview;
+      if (note == null) {
+        final recording = await _session.finish();
+        if (!mounted || _ended) {
+          await deleteTemporaryVoiceRecording(recording.path);
+          return;
+        }
+        note = VoiceNoteData(
           duration: recording.duration,
           waveform: List.of(_waveform),
           source: recording.path,
-        ),
-        recording.path,
-      );
+        );
+        // The encoder must finalize the M4A before the decoder can open it.
+        unawaited(_session.close());
+      }
+      if (review) {
+        setState(() {
+          _preview = note;
+          _busy = false;
+        });
+        return;
+      }
+      _ended = true;
+      _preview = null;
+      widget.onSend(note, note.source!);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || _ended) return;
       _notifyError(error);
-      widget.onCancel();
+      _cancel();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.all(DesignTokens.spaceS),
-        child: Row(
-          children: [
-            GestureDetector(
-              onTap: () {
-                _timer?.cancel();
-                widget.onCancel();
-              },
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.all(DesignTokens.spaceS),
-                child: Icon(
-                  CupertinoIcons.trash,
-                  size: DesignTokens.iconS,
-                  color: theme.colorScheme.error,
+    final colors = theme.colorScheme;
+    final strings = _strings;
+    final paused = _session.isPaused;
+    final preview = _preview;
+    final enabled = _ready && !_busy && !_ended;
+    return Material(
+      color: Colors.transparent,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: DesignTokens.spaceS,
+            vertical: DesignTokens.spaceXs,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_holding)
+                Row(
+                  children: [
+                    const Icon(
+                      CupertinoIcons.chevron_left,
+                      size: DesignTokens.iconXs,
+                    ),
+                    Expanded(
+                      child: Text(
+                        strings.voiceToolsSlideCancel,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    const Icon(CupertinoIcons.lock, size: DesignTokens.iconXs),
+                    const SizedBox(width: DesignTokens.spaceXs),
+                    Flexible(
+                      child: Text(
+                        strings.voiceToolsLock,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    const Icon(
+                      CupertinoIcons.arrow_up,
+                      size: DesignTokens.iconXs,
+                    ),
+                  ],
                 ),
-              ),
-            ),
-            const _PulsingDot(),
-            const SizedBox(width: DesignTokens.spaceS),
-            Text(
-              _format(_elapsed),
-              style: theme.textTheme.bodyMedium
-                  ?.merge(AppleType.subheadline)
-                  .copyWith(
-                    fontFeatures: const [
-                      // Chiffres à chasse fixe : sans eux, le compteur tressaute à
-                      // chaque changement de dizaine.
-                      FontFeature.tabularFigures(),
-                    ],
+              Row(
+                children: [
+                  IconButton(
+                    key: const ValueKey('voice-cancel'),
+                    tooltip: strings.voiceToolsDiscard,
+                    onPressed: _cancel,
+                    icon: Icon(
+                      CupertinoIcons.trash,
+                      color: colors.error,
+                      size: DesignTokens.iconS,
+                    ),
                   ),
-            ),
-            const SizedBox(width: DesignTokens.spaceM),
-            Expanded(
-              child: ClipRect(
-                child: CustomPaint(
-                  size: const Size(double.infinity, 24),
-                  painter: _LiveWaveformPainter(
-                    amplitudes: _waveform,
-                    fraction: _fraction,
-                    color: theme.colorScheme.primary.withValues(alpha: 0.75),
-                  ),
-                ),
+                  if (preview != null)
+                    Expanded(
+                      child: VoiceNoteBubble(
+                        voice: preview,
+                        foreground: colors.onSurface,
+                        accent: colors.primary,
+                        autoPlay: true,
+                        playerFactory: widget.previewFactory,
+                      ),
+                    )
+                  else ...[
+                    if (!paused) const _PulsingDot(),
+                    const SizedBox(width: DesignTokens.spaceXs),
+                    Flexible(
+                      flex: 2,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          _format(_elapsed),
+                          style: theme.textTheme.bodyMedium
+                              ?.merge(AppleType.subheadline)
+                              .copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: DesignTokens.spaceS),
+                    Expanded(
+                      flex: 3,
+                      child: ClipRect(
+                        child: CustomPaint(
+                          size: const Size(double.infinity, 24),
+                          painter: _LiveWaveformPainter(
+                            amplitudes: _waveform,
+                            fraction: _fraction,
+                            color: colors.primary.withValues(alpha: 0.75),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (!_holding && _session.canPause)
+                      IconButton(
+                        key: ValueKey(paused ? 'voice-resume' : 'voice-pause'),
+                        tooltip: paused
+                            ? strings.voiceToolsResume
+                            : strings.voiceToolsPause,
+                        onPressed: enabled ? _togglePause : null,
+                        icon: Icon(
+                          paused
+                              ? CupertinoIcons.mic
+                              : CupertinoIcons.pause_fill,
+                          color: paused ? colors.error : colors.onSurface,
+                        ),
+                      ),
+                    if (!_holding)
+                      IconButton(
+                        key: const ValueKey('voice-review'),
+                        tooltip: strings.voiceToolsReview,
+                        onPressed: enabled ? () => _finish(review: true) : null,
+                        icon: const Icon(CupertinoIcons.play_circle),
+                      ),
+                  ],
+                  if (!_holding)
+                    IconButton.filled(
+                      key: const ValueKey('voice-send'),
+                      tooltip: strings.voiceToolsSend,
+                      onPressed: enabled ? () => _finish(review: false) : null,
+                      icon: const Icon(
+                        CupertinoIcons.arrow_up,
+                        size: DesignTokens.iconS,
+                      ),
+                    )
+                  else
+                    const Padding(
+                      padding: EdgeInsets.all(DesignTokens.spaceM),
+                      child: Icon(
+                        CupertinoIcons.mic_fill,
+                        color: CupertinoColors.systemRed,
+                      ),
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(width: DesignTokens.spaceS),
-            GestureDetector(
-              onTap: _ready && !_sending ? _send : null,
-              behavior: HitTestBehavior.opaque,
-              child: Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primary,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  CupertinoIcons.arrow_up,
-                  size: DesignTokens.iconS,
-                  color: theme.colorScheme.onPrimary,
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

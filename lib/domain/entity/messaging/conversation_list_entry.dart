@@ -30,6 +30,7 @@ class ConversationListEntry {
     this.isSupport = false,
     this.orderNumber,
     this.isGeneralSupport = false,
+    this.isDirectCustomerSupport = false,
   });
 
   final String conversationId;
@@ -65,32 +66,45 @@ class ConversationListEntry {
   /// Human number of the order the support request is about, if known.
   final String? orderNumber;
 
-  /// Support request not tied to any order: the customer, driver or vendor
-  /// wrote to support directly (client Messages tab, driver support page).
+  /// Support request with no order linked.
   final bool isGeneralSupport;
+
+  /// Support request opened from the customer app's Messages tab.
+  final bool isDirectCustomerSupport;
+
+  bool get isInSupportInbox =>
+      (isSupport || ticketId != null) && !isDirectCustomerSupport;
 
   /// Construit une ligne à partir d'une demande de support.
   factory ConversationListEntry.fromTicket(
     SupportTicketEntity ticket, {
     String? me,
     UserEntity? lastSender,
-  }) => ConversationListEntry(
-    conversationId: ticket.conversationId,
-    title: ticket.authorName,
-    preview: formatPreview(ticket.preview, me: me, sender: lastSender),
-    date: ticket.displayDate,
-    avatarUrl: ticket.author?.avatarUrl,
-    peerRole: ticket.author?.role,
-    peerId: ticket.author?.id,
-    unreadCount: ticket.displayUnreadCount,
-    ticketId: ticket.id,
-    isSupport: true,
-    assigneeId: ticket.assigneeId,
-    assigneeName: ticket.assigneeName,
-    isUnclaimed: ticket.isUnclaimed && ticket.status.isActive,
-    orderNumber: ticket.orderNumber,
-    isGeneralSupport: ticket.orderId == null || ticket.orderId!.isEmpty,
-  );
+  }) {
+    final hasNoOrder = ticket.orderId?.isEmpty ?? true;
+    return ConversationListEntry(
+      conversationId: ticket.conversationId,
+      title: ticket.authorName,
+      preview: formatPreview(ticket.preview, me: me, sender: lastSender),
+      date: ticket.displayDate,
+      avatarUrl: ticket.author?.avatarUrl,
+      peerRole: ticket.author?.role,
+      peerId: ticket.author?.id,
+      unreadCount: ticket.displayUnreadCount,
+      ticketId: ticket.id,
+      isSupport: true,
+      assigneeId: ticket.assigneeId,
+      assigneeName: ticket.assigneeName,
+      isUnclaimed: ticket.isUnclaimed && ticket.status.isActive,
+      orderNumber: ticket.orderNumber,
+      isGeneralSupport: hasNoOrder,
+      isDirectCustomerSupport:
+          hasNoOrder && ticket.subject.trim() == _directCustomerSubject,
+    );
+  }
+
+  // The customer app sets this subject when opening a ticket from Messages.
+  static const _directCustomerSubject = 'Message direct client';
 
   /// Construit une ligne à partir d'une conversation sans dossier.
   ///

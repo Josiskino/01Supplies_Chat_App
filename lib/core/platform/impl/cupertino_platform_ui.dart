@@ -163,6 +163,7 @@ class CupertinoShell implements PlatformShell {
     required String title,
     required Widget body,
     Widget? titleWidget,
+    PlatformAction? leadingAction,
     List<PlatformAction> actions = const [],
     Color? backgroundColor,
     bool resizeToAvoidBottomInset = true,
@@ -177,7 +178,18 @@ class CupertinoShell implements PlatformShell {
         titleWidget: titleWidget,
         // La barre native ne sait pas héberger un widget Flutter : dès qu'un
         // titre riche est demandé, on repasse sur la barre Cupertino.
-        useNativeToolbar: titleWidget == null,
+        useNativeToolbar: titleWidget == null && leadingAction == null,
+        leading: leadingAction == null
+            ? null
+            : CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: leadingAction.onPressed,
+                child: Icon(
+                  leadingAction.icon,
+                  semanticLabel: leadingAction.label,
+                  color: CupertinoColors.label,
+                ),
+              ),
         actions: actions.isEmpty
             ? null
             : [
@@ -364,6 +376,7 @@ class CupertinoOverlays implements PlatformOverlays {
     required BuildContext context,
     required String title,
     required List<String> labels,
+    List<IconData>? leadingIcons,
     int? selectedIndex,
   }) {
     // Feuille d'actions remontant du bas : la présentation d'iOS pour un choix
@@ -378,9 +391,19 @@ class CupertinoOverlays implements PlatformOverlays {
             CupertinoActionSheetAction(
               onPressed: () => Navigator.of(sheetContext).pop(i),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment: leadingIcons == null
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
                 children: [
-                  Text(labels[i]),
+                  if (leadingIcons != null) ...[
+                    Icon(
+                      leadingIcons[i],
+                      size: 21,
+                      color: CupertinoTheme.of(sheetContext).primaryColor,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Flexible(child: Text(labels[i], textAlign: TextAlign.start)),
                   if (i == selectedIndex) ...[
                     const SizedBox(width: 8),
                     const Icon(CupertinoIcons.check_mark, size: 18),

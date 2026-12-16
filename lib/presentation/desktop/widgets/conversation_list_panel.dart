@@ -5,6 +5,7 @@ import '../../../config/theme/design_tokens.dart';
 import '../../../config/theme/glass_surfaces.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../shared/models/conversation_view_data.dart';
+import '../../widgets/inbox/conversation_pin.dart';
 import '../../widgets/inbox/inbox_conversation_tile.dart';
 
 /// Column 3: the conversation list of the desktop workspace.
@@ -14,6 +15,8 @@ class ConversationListPanel extends StatelessWidget {
     required this.conversations,
     required this.selectedId,
     required this.onSelected,
+    this.pinnedIds = const {},
+    this.onTogglePin,
     this.statusFilterLabel = 'Discussions',
     this.onQueryChanged,
     this.searchFocusNode,
@@ -23,6 +26,8 @@ class ConversationListPanel extends StatelessWidget {
   final List<ConversationListItemData> conversations;
   final String? selectedId;
   final ValueChanged<String> onSelected;
+  final Set<String> pinnedIds;
+  final ValueChanged<String>? onTogglePin;
   final String statusFilterLabel;
   final ValueChanged<String>? onQueryChanged;
   final FocusNode? searchFocusNode;
@@ -102,6 +107,8 @@ class ConversationListPanel extends StatelessWidget {
                       itemCount: conversations.length,
                       itemBuilder: (context, index) {
                         final conversation = conversations[index];
+                        final pinned = pinnedIds.contains(conversation.id);
+                        final toggle = onTogglePin;
                         return InboxConversationTile(
                           // Keyed by conversation: a reorder keeps each row's
                           // hover state with its conversation.
@@ -109,6 +116,15 @@ class ConversationListPanel extends StatelessWidget {
                           data: conversation,
                           density: InboxDensity.desktop,
                           isSelected: conversation.id == selectedId,
+                          isPinned: pinned,
+                          onContextMenu: toggle == null
+                              ? null
+                              : () => showConversationPinMenu(
+                                  context,
+                                  data: conversation,
+                                  isPinned: pinned,
+                                  onTogglePin: () => toggle(conversation.id),
+                                ),
                           onTap: () => onSelected(conversation.id),
                         );
                       },

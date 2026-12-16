@@ -35,7 +35,7 @@ class SupportCallHistoryRow extends StatelessWidget {
   final String? viewerId;
   final VoidCallback? onOpenConversation;
 
-  /// "Call back": calls the customer back on the same conversation.
+  /// Calls the participant back on the same support conversation.
   final VoidCallback? onCallback;
 
   /// Keeps the call-back column even on rows that cannot call back, so the

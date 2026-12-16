@@ -79,6 +79,7 @@ abstract final class DemoData {
           isUnclaimed: e.isUnclaimed,
           orderNumber: e.orderNumber,
           isGeneralSupport: e.isGeneralSupport,
+          isDirectCustomerSupport: e.isDirectCustomerSupport,
         ),
     ];
   }
