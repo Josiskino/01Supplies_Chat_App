@@ -2,7 +2,8 @@ import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/cupertino.dart';
 // Import ciblé : ce fichier reste volontairement Cupertino, on n'emprunte à
 // Material que le conteneur exigé par les widgets partagés.
-import 'package:flutter/material.dart' show Material, MaterialType;
+import 'package:flutter/material.dart'
+    show Material, MaterialType, RefreshIndicator, Theme;
 
 import '../../../presentation/main/widgets/custom_bottom_nav_bar_item.dart';
 import '../../../presentation/main/widgets/custom_nav_rail.dart';
@@ -162,6 +163,7 @@ class CupertinoShell implements PlatformShell {
     required String title,
     required Widget body,
     Widget? titleWidget,
+    PlatformAction? leadingAction,
     List<PlatformAction> actions = const [],
     Color? backgroundColor,
     bool resizeToAvoidBottomInset = true,
@@ -176,7 +178,18 @@ class CupertinoShell implements PlatformShell {
         titleWidget: titleWidget,
         // La barre native ne sait pas héberger un widget Flutter : dès qu'un
         // titre riche est demandé, on repasse sur la barre Cupertino.
-        useNativeToolbar: titleWidget == null,
+        useNativeToolbar: titleWidget == null && leadingAction == null,
+        leading: leadingAction == null
+            ? null
+            : CupertinoButton(
+                padding: EdgeInsets.zero,
+                onPressed: leadingAction.onPressed,
+                child: Icon(
+                  leadingAction.icon,
+                  semanticLabel: leadingAction.label,
+                  color: CupertinoColors.label,
+                ),
+              ),
         actions: actions.isEmpty
             ? null
             : [
@@ -243,7 +256,22 @@ class CupertinoControls implements PlatformControls {
     required bool value,
     required ValueChanged<bool>? onChanged,
   }) {
-    return AdaptiveSwitch(key: key, value: value, onChanged: onChanged);
+    // iOS 26+: the real UIKit UISwitch, green by default.
+    if (PlatformInfo.isIOS26OrHigher()) {
+      return AdaptiveSwitch(key: key, value: value, onChanged: onChanged);
+    }
+    // Older iOS, tests and FORCE_PLATFORM=ios: a CupertinoSwitch with the
+    // system green track. `AdaptiveSwitch` would tint it with the brand
+    // primary (and `applyThemeToAll` does the same on a bare CupertinoSwitch),
+    // which reads as a foreign, Material-looking control on iOS. The design
+    // system brands navigation and buttons, not the system switch.
+    return CupertinoSwitch(
+      key: key,
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: CupertinoColors.systemGreen,
+      applyTheme: false,
+    );
   }
 
   @override
@@ -289,6 +317,57 @@ class CupertinoControls implements PlatformControls {
     if (size == null) return indicator;
     return SizedBox(width: size, height: size, child: indicator);
   }
+
+  @override
+  Widget refreshableScrollView({
+    Key? key,
+    required Future<void> Function() onRefresh,
+    required List<Widget> slivers,
+    ScrollController? controller,
+    String? restorationId,
+  }) {
+    // The native iOS control: a sliver that scrolls with the content, under
+    // the navigation bar, revealed by the bouncing overscroll.
+    return CustomScrollView(
+      key: key,
+      controller: controller,
+      restorationId: restorationId,
+      physics: const AlwaysScrollableScrollPhysics(
+        parent: BouncingScrollPhysics(),
+      ),
+      slivers: [
+        CupertinoSliverRefreshControl(onRefresh: onRefresh),
+        ...slivers,
+      ],
+    );
+  }
+
+  @override
+  Widget reversedRefresh({
+    Key? key,
+    required Future<void> Function() onRefresh,
+    required Widget child,
+  }) {
+    // `CupertinoSliverRefreshControl` asserts a downward axis and cannot live
+    // in a reversed list. `RefreshIndicator.adaptive` handles the reversed
+    // axis and draws a `CupertinoActivityIndicator`, but picks its spinner
+    // from `Theme.platform`, not from this abstraction: the platform is
+    // forced to iOS for the indicator only, and the original theme is
+    // restored for [child].
+    return Builder(
+      builder: (context) {
+        final theme = Theme.of(context);
+        return Theme(
+          data: theme.copyWith(platform: TargetPlatform.iOS),
+          child: RefreshIndicator.adaptive(
+            key: key,
+            onRefresh: onRefresh,
+            child: Theme(data: theme, child: child),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class CupertinoOverlays implements PlatformOverlays {
@@ -297,6 +376,7 @@ class CupertinoOverlays implements PlatformOverlays {
     required BuildContext context,
     required String title,
     required List<String> labels,
+    List<IconData>? leadingIcons,
     int? selectedIndex,
   }) {
     // Feuille d'actions remontant du bas : la présentation d'iOS pour un choix
@@ -311,9 +391,19 @@ class CupertinoOverlays implements PlatformOverlays {
             CupertinoActionSheetAction(
               onPressed: () => Navigator.of(sheetContext).pop(i),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment: leadingIcons == null
+                    ? MainAxisAlignment.center
+                    : MainAxisAlignment.start,
                 children: [
-                  Text(labels[i]),
+                  if (leadingIcons != null) ...[
+                    Icon(
+                      leadingIcons[i],
+                      size: 21,
+                      color: CupertinoTheme.of(sheetContext).primaryColor,
+                    ),
+                    const SizedBox(width: 12),
+                  ],
+                  Flexible(child: Text(labels[i], textAlign: TextAlign.start)),
                   if (i == selectedIndex) ...[
                     const SizedBox(width: 8),
                     const Icon(CupertinoIcons.check_mark, size: 18),

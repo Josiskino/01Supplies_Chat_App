@@ -1,3 +1,4 @@
+import 'core/calls/support_call_host.dart';
 import 'package:adaptive_platform_ui/adaptive_platform_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,9 @@ import 'config/theme/cupertino_theme.dart';
 import 'config/theme/theme.dart';
 import 'core/utils/localization_helper.dart';
 import 'flavors.dart';
+import 'core/providers/messaging/message_provider.dart'
+    show currentUserIdProvider;
+import 'presentation/pages/conversation_detail/widgets/voice_playback_host.dart';
 
 /// Racine de l'application.
 ///
@@ -31,6 +35,7 @@ class MyApp extends ConsumerWidget {
     ref.watch(pushRegistrationProvider);
 
     final router = ref.watch(appRouterProvider);
+    final playbackOwner = ref.watch(currentUserIdProvider);
     final themeMode = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
 
@@ -50,8 +55,15 @@ class MyApp extends ConsumerWidget {
       // L'écouteur enveloppe **toutes** les pages : un message peut arriver
       // pendant qu'on consulte les réglages, et c'est là qu'il faut le
       // signaler. Rattaché à un écran, il ne verrait rien le reste du temps.
-      builder: (context, child) =>
-          MessagingApplicationLayer(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => SupportCallHost(
+        router: router,
+        child: VoicePlaybackHost(
+          accountId: playbackOwner,
+          child: MessagingApplicationLayer(
+            child: child ?? const SizedBox.shrink(),
+          ),
+        ),
+      ),
       material: (context, platform) => const MaterialAppData(
         debugShowCheckedModeBanner: false,
         restorationScopeId: '01chat-app',

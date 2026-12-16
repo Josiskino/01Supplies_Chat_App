@@ -1,6 +1,8 @@
+import '../calls/support_call_host.dart' show supportCallBackgroundPush;
 import 'dart:io';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'inbox_tools_store.dart';
 import 'push_message.dart';
 import 'push_session_store.dart';
 import 'push_local_notifications.dart';
@@ -16,6 +18,7 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
+    await supportCallBackgroundPush(message.data);
     await displayBackgroundPush(
       PushMessage.fromRemote(message),
       sessionStore: SharedPreferencesPushSessionStore(),
@@ -43,6 +46,10 @@ Future<bool> displayBackgroundPush(
   if (await isReadPushMessage(account, messageId)) return false;
   final type = message.data['type']?.toString();
   if (type != 'message.new' && type != 'support.ticket.updated') {
+    return false;
+  }
+  final conversationId = message.data['conversationId']?.toString();
+  if (await const InboxToolsStore().isMuted(account, conversationId)) {
     return false;
   }
   final verified = message.recipientId == account;

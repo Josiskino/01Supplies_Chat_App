@@ -81,7 +81,7 @@ final class AuthStatusNotifierProvider
 }
 
 String _$authStatusNotifierHash() =>
-    r'ec86ba1fa841649f75b5e7c75b88cb7832ea765b';
+    r'd81cda61ef75a051edd636a862a0481f096d4b0e';
 
 /// État d'authentification consommé par le routeur.
 ///

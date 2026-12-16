@@ -46,6 +46,9 @@ enum UserRole {
   /// Ce compte peut-il ouvrir la messagerie interne ?
   bool get canAccessWorkspace => !_deniedRoles.contains(this);
 
+  bool get canBeCalledBySupport =>
+      this == client || this == delivery || this == vendor;
+
   /// Libellé affichable, pour le profil et le répertoire.
   String get label => switch (this) {
     UserRole.client => 'Client',

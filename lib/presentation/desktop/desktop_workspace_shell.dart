@@ -1,19 +1,27 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:iconsax/iconsax.dart';
+import 'package:supplies_calls/support.dart' show SupportAgentAvailability;
 
 import '../../config/theme/design_tokens.dart';
 import '../../config/theme/glass_surfaces.dart';
 import '../../config/theme/theme.dart';
+import '../../core/calls/agent_calls.dart';
 import '../../core/constants/app_ui_route.dart';
 import '../../core/platform/window_glass.dart';
 import '../../core/providers/auth/auth_provider.dart';
+import '../../core/providers/messaging/message_provider.dart';
 import '../../core/providers/messaging/pinned_provider.dart';
 import '../../core/providers/messaging/support_provider.dart';
 import '../../core/utils/chat_date_formatter.dart';
+import '../../core/utils/localization_helper.dart';
+import '../pages/calls/calls_screen.dart';
+import '../pages/calls/widgets/agent_call_widgets.dart';
 import '../pages/contacts/contacts_screen.dart';
 import '../pages/conversation_detail/conversation_detail_screen.dart';
+import '../pages/conversations/widgets/inbox_kind_tabs.dart';
 import '../shared/models/conversation_view_data.dart';
 import 'widgets/contact_profile_panel.dart';
 import 'widgets/conversation_list_panel.dart';
@@ -64,6 +72,7 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final queue = ref.watch(supportQueueProvider);
     final pins = ref.watch(pinnedConversationsProvider);
+    final me = ref.watch(currentUserIdProvider);
     final entries = [...?queue.value];
     entries.sort((a, b) {
       final pinned = (pins.contains(a.conversationId) ? 0 : 1).compareTo(
@@ -75,8 +84,8 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
     });
     final filtered = entries.where((entry) {
       final matchesSection = switch (_sectionId) {
-        'support' => entry.isSupport,
-        'direct' => !entry.isSupport,
+        'support' => entry.isInSupportInbox,
+        'direct' => !entry.isInSupportInbox,
         'unread' => entry.unreadCount > 0,
         'pinned' => pins.contains(entry.conversationId),
         _ => true,
@@ -85,12 +94,19 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
       return matchesSection &&
           (needle.isEmpty ||
               entry.title.toLowerCase().contains(needle) ||
-              entry.preview.toLowerCase().contains(needle));
+              entry.preview.toLowerCase().contains(needle) ||
+              (entry.orderNumber?.toLowerCase().contains(needle) ?? false));
     }).toList();
     final active = entries
         .where((e) => e.conversationId == _conversationId)
         .firstOrNull;
-    final contacts = _sectionId == 'contacts';
+    final callsSection = _sectionId == 'calls';
+    final contacts = _sectionId == 'contacts' || callsSection;
+    final l10n = LocalizationHelper.of(context);
+    final missedCalls = ref.watch(missedCallsCountProvider);
+    final availability = ref.watch(
+      agentCallsProvider.select((s) => s.availability),
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -104,38 +120,49 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
             active != null &&
             _isProfileOpen &&
             width >= WorkspaceBreakpoints.profileMin;
+        // Section badges count conversations awaiting a read, never the
+        // section size: a red total read as a pile of unread messages.
+        final unread = entries.where((e) => e.unreadCount > 0).toList();
+        final supportUnread = unread.where((e) => e.isInSupportInbox).length;
+        final directUnread = unread.length - supportUnread;
         final sections = <WorkspaceSectionData>[
           WorkspaceSectionData(
             id: 'chats',
             icon: Iconsax.message,
             label: 'Discussions',
-            badgeCount: entries.length,
+            badgeCount: unread.length,
           ),
           WorkspaceSectionData(
             id: 'support',
             icon: Iconsax.support,
-            label: 'Support',
-            badgeCount: entries.where((e) => e.isSupport).length,
+            label: l10n.inboxSupportTab,
+            badgeCount: supportUnread,
           ),
           WorkspaceSectionData(
             id: 'direct',
             icon: Iconsax.messages,
-            label: 'Directes',
-            badgeCount: entries.where((e) => !e.isSupport).length,
+            label: l10n.inboxDirectTab,
+            badgeCount: directUnread,
           ),
           WorkspaceSectionData(
             id: 'unread',
             icon: Iconsax.direct_notification,
             label: 'Non lues',
-            badgeCount: entries.where((e) => e.unreadCount > 0).length,
+            badgeCount: unread.length,
           ),
           WorkspaceSectionData(
             id: 'pinned',
-            icon: Iconsax.star,
-            label: 'Épinglées',
+            icon: CupertinoIcons.pin_fill,
+            label: l10n.inboxPinnedSection,
             badgeCount: entries
                 .where((e) => pins.contains(e.conversationId))
                 .length,
+          ),
+          WorkspaceSectionData(
+            id: 'calls',
+            icon: Iconsax.call,
+            label: l10n.callsTitle,
+            badgeCount: missedCalls,
           ),
           const WorkspaceSectionData(
             id: 'contacts',
@@ -148,11 +175,33 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
           child: Row(
             children: [
               WorkspaceIconRail(
-                selectedIndex: contacts ? -1 : 1,
+                selectedIndex: callsSection
+                    ? -2
+                    : contacts
+                    ? -1
+                    : 1,
                 visibleIndices: const {1},
                 userName: ref.watch(currentUserProvider)?.displayName ?? '',
                 onSelected: (_) => _section('chats'),
                 onContacts: () => _section('contacts'),
+                onCalls: () => _section('calls'),
+                callsTooltip: l10n.callsTitle,
+                callsBadgeCount: missedCalls,
+                presence: switch (availability) {
+                  SupportAgentAvailability.available => PresenceStatus.online,
+                  SupportAgentAvailability.offline => PresenceStatus.offline,
+                  _ => PresenceStatus.away,
+                },
+                presenceTooltip: availabilityLabel(l10n, availability),
+                onPresenceTap:
+                    availability == SupportAgentAvailability.available ||
+                        availability == SupportAgentAvailability.paused
+                    ? () => setAgentAvailability(
+                        context,
+                        ref,
+                        availability != SupportAgentAvailability.available,
+                      )
+                    : null,
                 onSettings: () => context.push(AppUiRoute.settings),
                 topInset: WindowGlass.titleBarInset,
                 isDarkMode: isDark,
@@ -181,7 +230,22 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (queue.hasError)
+                      if (!showSidebar)
+                        InboxKindTabs(
+                          supportSelected: switch (_sectionId) {
+                            'support' => true,
+                            'direct' => false,
+                            _ => null,
+                          },
+                          supportUnread: supportUnread > 0,
+                          directUnread: directUnread > 0,
+                          onChanged: (support) =>
+                              _section(support ? 'support' : 'direct'),
+                        ),
+                      // A failed background refresh keeps the current list (see
+                      // SupportQueue.requestRefresh); only a first load that
+                      // never succeeded needs the retry banner.
+                      if (queue.hasError && !queue.hasValue)
                         MaterialBanner(
                           content: const Text(
                             'Actualisation impossible. Réessayez.',
@@ -194,7 +258,6 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                             ),
                           ],
                         ),
-                      if (queue.isLoading) const LinearProgressIndicator(),
                       Expanded(
                         child: ConversationListPanel(
                           conversations: [
@@ -204,10 +267,15 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                                 timeLabel: ChatDateFormatter.listLabel(
                                   entry.date,
                                 ),
+                                currentUserId: me,
                               ),
                           ],
                           selectedId: active?.conversationId,
                           onSelected: _select,
+                          pinnedIds: pins,
+                          onTogglePin: (id) => ref
+                              .read(pinnedConversationsProvider.notifier)
+                              .toggle(id),
                           statusFilterLabel: sections
                               .firstWhere(
                                 (s) => s.id == _sectionId,
@@ -217,19 +285,18 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                           onQueryChanged: (value) =>
                               setState(() => _query = value),
                           searchFocusNode: _searchFocus,
+                          // Only the first load shows placeholders: realtime
+                          // events and the periodic refresh reload the queue
+                          // silently while the previous list stays on screen.
+                          isLoading: queue.isLoading && !queue.hasValue,
                         ),
                       ),
-                      if (filtered.isEmpty &&
-                          !queue.isLoading &&
-                          !queue.hasError)
-                        const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text('Aucune conversation'),
-                        ),
                     ],
                   ),
                 ),
-              if (contacts)
+              if (callsSection)
+                const Expanded(child: CallsScreen())
+              else if (contacts)
                 const Expanded(child: ContactsScreen())
               else if (width >= WorkspaceBreakpoints.listMin || active != null)
                 Expanded(

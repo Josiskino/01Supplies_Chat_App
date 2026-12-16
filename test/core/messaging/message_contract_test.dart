@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supplies_chat_app/core/abstract/api_client_interface.dart';
 import 'package:supplies_chat_app/core/utils/api_types.dart';
 import 'package:supplies_chat_app/data/datasources/remote/message_remote_datasource.dart';
+import 'package:supplies_chat_app/data/models/messaging/message_model.dart';
 
 class RecordingClient extends ApiClientInterface {
   String? path;
@@ -34,6 +35,36 @@ class RecordingClient extends ApiClientInterface {
 }
 
 void main() {
+  test('a deleted record retains its place and removes the payload', () {
+    final deleted = MessageModel.fromJson({
+      'id': 'message-id',
+      'conversationId': 'conversation-id',
+      'senderId': 'sender-id',
+      'createdAt': '2026-11-10T10:00:00Z',
+      'content': 'Message supprimé',
+      'type': 'image',
+      'reactions': [
+        {'emoji': '👍'},
+      ],
+      'metadata': {
+        'deletedFor': ['sender-id'],
+      },
+    }).toEntity();
+
+    expect(deleted.isDeleted, isTrue);
+    expect(deleted.id, 'message-id');
+    expect(deleted.senderId, 'sender-id');
+    expect(deleted.content, isEmpty);
+    expect(deleted.attachments, isEmpty);
+    expect(deleted.reaction, isNull);
+
+    final restored = MessageModel.fromJson(
+      MessageModel.toSnapshot(deleted),
+    ).toEntity();
+    expect(restored.isDeleted, isTrue);
+    expect(restored.sentAt, deleted.sentAt);
+  });
+
   test('history forwards before cursor while keeping page at one', () async {
     final client = RecordingClient();
     await MessageRemoteDataSource(

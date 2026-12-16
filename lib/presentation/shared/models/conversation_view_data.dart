@@ -4,6 +4,8 @@ import 'package:flutter/widgets.dart';
 import '../../../domain/entity/auth/user_entity.dart';
 import '../../../domain/entity/auth/user_role.dart';
 import '../../../core/utils/chat_date_formatter.dart';
+import '../../../core/utils/chat_location_message.dart';
+import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 
@@ -26,6 +28,21 @@ enum PresenceStatus {
   bool get isVisible => this != offline;
 }
 
+/// Ownership of the support request behind a conversation row.
+enum InboxTicketState {
+  /// Direct conversation: there is no request to own.
+  none,
+
+  /// Waiting in the shared queue: nobody has claimed it.
+  unclaimed,
+
+  /// Claimed by the signed-in agent.
+  mine,
+
+  /// Claimed by another agent.
+  assigned,
+}
+
 /// Une entrée de la liste des conversations (colonne 3).
 class ConversationListItemData {
   const ConversationListItemData({
@@ -41,6 +58,9 @@ class ConversationListItemData {
     this.unreadCount = 0,
     this.isStarred = false,
     this.isMissedCall = false,
+    this.orderNumber,
+    this.ticketState = InboxTicketState.none,
+    this.assigneeName,
   });
 
   final String id;
@@ -63,13 +83,26 @@ class ConversationListItemData {
   /// Un appel manqué s'affiche avec une icône dédiée à la place de l'aperçu.
   final bool isMissedCall;
 
+  /// Linked order reference. It is not part of the contact name.
+  final String? orderNumber;
+
+  /// Who owns the support request, rendered as a discreet pill.
+  final InboxTicketState ticketState;
+
+  /// Agent holding the request when [ticketState] is
+  /// [InboxTicketState.assigned]; `null` when the API did not name them.
+  final String? assigneeName;
+
   /// Projette une entrée de la liste — demande de support ou conversation
   /// directe — dans une ligne affichable.
   factory ConversationListItemData.fromEntry(
     ConversationListEntry entry, {
     required String timeLabel,
     bool showPeerRole = false,
+    String? currentUserId,
   }) {
+    final isSupport = entry.isSupport || entry.ticketId != null;
+    final assignee = entry.assigneeId;
     return ConversationListItemData(
       // L'identifiant de **conversation**, pas celui du ticket : c'est lui qui
       // ouvre le fil et sert de canal temps réel.
@@ -78,7 +111,10 @@ class ConversationListItemData {
       kindLabel: showPeerRole
           ? entry.peerRoleLabel
           : [
-              entry.isSupport || entry.ticketId != null ? 'Support' : 'Direct',
+              isSupport ? 'Support' : 'Direct',
+              // Written to support without an order: agents must not look
+              // for one.
+              if (isSupport && entry.isGeneralSupport) 'Hors commande',
               if (entry.peerRoleLabel != null) entry.peerRoleLabel!,
             ].join(' · '),
       name: entry.title,
@@ -90,6 +126,18 @@ class ConversationListItemData {
       // L'étoile marque les demandes que personne n'a encore prises : c'est
       // l'information qui décide de l'action dans une file partagée.
       isStarred: entry.isUnclaimed,
+      orderNumber: entry.orderNumber,
+      ticketState: !isSupport
+          ? InboxTicketState.none
+          : entry.isUnclaimed
+          ? InboxTicketState.unclaimed
+          : assignee == null || assignee.isEmpty
+          // A closed or resolved request without an owner: nothing to act on.
+          ? InboxTicketState.none
+          : currentUserId != null && assignee == currentUserId
+          ? InboxTicketState.mine
+          : InboxTicketState.assigned,
+      assigneeName: entry.assigneeName,
     );
   }
 }
@@ -130,10 +178,12 @@ class ChatMessageData {
     this.sentAt,
     this.senderName,
     this.avatarUrl,
+    this.senderRole,
     this.reaction,
     this.replyTo,
     this.voice,
     this.attachments = const [],
+    this.documents = const [],
     this.status = MessageStatus.read,
     this.isTyping = false,
   }) : isOutgoing = isOutgoing ?? isMine;
@@ -156,6 +206,10 @@ class ChatMessageData {
   final String? senderName;
 
   final String? avatarUrl;
+
+  /// Backend role of the author (`client`, `delivery`…), shown in the
+  /// profile photo viewer.
+  final String? senderRole;
 
   /// Emoji de réaction affiché sous la bulle.
   final String? reaction;
@@ -186,8 +240,19 @@ class ChatMessageData {
   /// affiché doit refléter ce qui sera réellement feuilletable.
   final List<String> attachments;
 
+  /// Non-image files (PDF, Office documents, videos…), shown as document
+  /// tiles that download and open the file instead of the photo viewer.
+  final List<ChatDocumentData> documents;
+
   bool get isVoice => voice != null;
   bool get hasAttachments => attachments.isNotEmpty;
+  bool get hasDocuments => documents.isNotEmpty;
+
+  /// Position shared by this message, rendered as a location card; null for
+  /// any other message (media messages never carry one).
+  ChatLocation? get location => isVoice || hasAttachments || hasDocuments
+      ? null
+      : ChatLocation.tryParse(text);
 
   /// Projette un message de l'API dans le modèle de vue du fil.
   ///
@@ -205,12 +270,35 @@ class ChatMessageData {
     // Les clients envoient leurs images avec le nom du fichier pour contenu :
     // l'afficher en légende donne « scaled_1002322126.jpg » sous la photo, ce
     // qui n'apprend rien et ressemble à un défaut.
+    final isVoice = message.type == MessageType.audio;
+    // Older payloads only carry URLs: classify them from their extension.
+    final details = message.attachmentDetails.isNotEmpty
+        ? message.attachmentDetails
+        : [
+            for (final url in message.attachments)
+              MessageAttachmentEntity(url: url),
+          ];
+    final images = isVoice
+        ? const <String>[]
+        : [
+            for (final file in details)
+              if (file.isImage && !file.unavailable) file.url,
+          ];
+    final documents = isVoice
+        ? const <ChatDocumentData>[]
+        : [
+            for (final file in details)
+              if (!file.isImage) ChatDocumentData.fromAttachment(file),
+          ];
+
+    final content = message.content.trim();
     final looksLikeFileName =
-        message.type != MessageType.text &&
-        RegExp(
-          r'\.(jpe?g|png|gif|webp|heic|mp4|mov|m4a|aac|wav|pdf)$',
-          caseSensitive: false,
-        ).hasMatch(message.content.trim());
+        (message.type != MessageType.text || details.isNotEmpty) &&
+        (RegExp(
+              r'\.(jpe?g|png|gif|webp|heic|mp4|mov|m4a|aac|wav|pdf|docx?|xlsx?|pptx?|csv|txt)$',
+              caseSensitive: false,
+            ).hasMatch(content) ||
+            documents.any((d) => d.name == content));
 
     final isMine = message.isMine(currentUserId);
 
@@ -233,6 +321,7 @@ class ChatMessageData {
           ? (isMine ? null : peerName)
           : (message.authorName.isEmpty ? null : message.authorName),
       avatarUrl: DemoData.enabled ? null : message.sender?.avatarUrl,
+      senderRole: message.sender?.role?.wireName,
       reaction: message.reaction,
       replyTo: message.replyToId == null
           ? null
@@ -241,11 +330,13 @@ class ChatMessageData {
               author: DemoData.enabled
                   ? (isMine ? (peerName ?? '') : DemoData.agentName)
                   : (message.replyToAuthor ?? ''),
-              text: message.replyToContent ?? '',
+              // A quoted location reads as its label, not as a raw link.
+              text: ChatLocation.isLocationMessage(message.replyToContent)
+                  ? '${ChatLocation.marker} ${ChatLocation.label}'
+                  : message.replyToContent ?? '',
             ),
-      attachments: message.type == MessageType.audio
-          ? const []
-          : message.attachments,
+      attachments: images,
+      documents: documents,
       // Une note vocale se reconnaît à son type, pas à sa pièce jointe : un
       // message audio rendu comme du texte n'afficherait qu'une bulle vide.
       //
@@ -270,6 +361,45 @@ class ChatMessageData {
             },
     );
   }
+}
+
+/// A document attached to a message, as the thread displays it.
+class ChatDocumentData {
+  const ChatDocumentData({
+    required this.name,
+    required this.source,
+    this.mediaId,
+    this.sizeBytes,
+    this.mimeType,
+    this.isVideo = false,
+    this.unavailable = false,
+  });
+
+  factory ChatDocumentData.fromAttachment(MessageAttachmentEntity file) =>
+      ChatDocumentData(
+        name: file.displayName,
+        source: file.url,
+        mediaId: file.mediaId,
+        sizeBytes: file.size,
+        mimeType: file.mimeType,
+        isVideo: file.kind == AttachmentKind.video,
+        unavailable: file.unavailable || file.url.isEmpty,
+      );
+
+  /// Original file name, as chosen by the sender.
+  final String name;
+
+  /// Signed remote URL, or a local path while the file uploads.
+  final String source;
+
+  /// Media id used to renew an expired signed URL.
+  final String? mediaId;
+  final int? sizeBytes;
+  final String? mimeType;
+  final bool isVideo;
+
+  /// The server cannot serve this file any more.
+  final bool unavailable;
 }
 
 /// Étapes d'acheminement d'un message émis.

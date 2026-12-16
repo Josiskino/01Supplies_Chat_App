@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'core/calls/support_call_host.dart';
 import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -54,10 +56,7 @@ Future<void> bootstrap(Flavor flavor) async {
   // Verrouiller le portrait sur desktop empêcherait simplement l'app de
   // s'afficher correctement dans une fenêtre redimensionnée.
   if (_isMobile) {
-    await SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
+    _lockPortrait();
   }
 
   // ── Fenêtre desktop ─────────────────────────────────────────────────────
@@ -142,8 +141,24 @@ Future<void> bootstrap(Flavor flavor) async {
   // l'initialisation d'un provider alors qu'un autre est déjà en cours de build,
   // ce qui casse une assertion du framework. Précharger ici évite ce piège — et
   // permet au routeur de connaître l'état d'auth dès le premier frame.
-  final container = ProviderContainer();
+  final container = ProviderContainer(overrides: supportCallHostOverrides);
   container.read(authStatusProvider);
 
+  restoreSupportCallsHeadless(container);
   runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
+}
+
+/// Portrait lock, re-applied whenever the app resumes. Never awaited: an
+/// engine started without an activity (a call answered while the app was not
+/// running) gets no reply on the platform channel, and awaiting it stalled
+/// startup before the call could be handled.
+AppLifecycleListener? _portraitOnResume;
+void _lockPortrait() {
+  unawaited(
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]),
+  );
+  _portraitOnResume ??= AppLifecycleListener(onResume: _lockPortrait);
 }

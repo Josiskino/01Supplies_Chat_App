@@ -1,12 +1,10 @@
 {
   "@@locale": "fr",
-
   "appTitle": "01 Chat",
   "appTagline": "Messagerie interne logistique",
   "@appTitle": {
     "description": "Nom de l'application affiché dans les titres"
   },
-
   "navConversations": "Messages",
   "@navConversations": {
     "description": "Onglet listant les fils de discussion"
@@ -23,22 +21,17 @@
   "@navSettings": {
     "description": "Onglet du compte et des réglages"
   },
-
   "conversationsTitle": "Conversations",
   "conversationsEmptyTitle": "Aucune conversation",
   "conversationsEmptyMessage": "Les demandes des clients apparaîtront ici.",
-
   "callsTitle": "Appels",
   "callsEmptyTitle": "Aucun appel",
   "callsEmptyMessage": "L'historique de vos appels s'affichera ici.",
-
   "contactsTitle": "Contacts",
   "contactsEmptyTitle": "Aucun contact",
-  "contactsEmptyMessage": "L'annuaire des clients s'affichera ici.",
-
+  "contactsEmptyMessage": "Livreurs, vendeurs et clients s'afficheront ici.",
   "accountTitle": "Réglages",
   "settingsTitle": "Réglages",
-
   "themeLabel": "Thème",
   "themeSystem": "Système",
   "themeLight": "Clair",
@@ -46,30 +39,739 @@
   "languageLabel": "Langue",
   "languageFrench": "Français",
   "languageEnglish": "Anglais",
-
   "signIn": "Se connecter",
   "signOut": "Se déconnecter",
   "emailLabel": "Adresse e-mail",
   "passwordLabel": "Mot de passe",
   "loginTitle": "Connexion",
   "loginSubtitle": "Espace réservé à l'équipe logistique 01Supplies",
-  "rememberMe": "Rester connecté",
   "forgotPassword": "Mot de passe oublié ?",
-
   "retry": "Réessayer",
   "cancel": "Annuler",
   "confirm": "Confirmer",
   "search": "Rechercher",
   "loading": "Chargement…",
-
   "errorGeneric": "Une erreur est survenue.",
   "errorNetwork": "Connexion impossible. Vérifiez votre réseau et réessayez.",
-
+  "refreshFailed": "Actualisation impossible. Réessayez.",
+  "@refreshFailed": {
+    "description": "Erreur affichée quand un tirer-pour-actualiser échoue"
+  },
   "unreadCount": "{count, plural, =0{Aucun message non lu} =1{1 message non lu} other{{count} messages non lus}}",
   "@unreadCount": {
     "description": "Nombre de messages non lus",
     "placeholders": {
       "count": {
+        "type": "int"
+      }
+    }
+  },
+  "callsEmptyMessageAgent": "Les appels reçus et vos rappels apparaîtront ici.",
+  "callsMissedEmptyTitle": "Aucun appel manqué",
+  "callsUnavailableTitle": "Appels indisponibles",
+  "callsUnavailableMessage": "Les appels au support ne sont pas activés.",
+  "callsFilterAll": "Tous",
+  "callsFilterMissed": "Manqués",
+  "callsMicrophoneRequired": "Autorisez le microphone pour passer et recevoir des appels.",
+  "callsAllowMicrophone": "Autoriser le microphone",
+  "callsMicrophoneDialogTitle": "Accès au microphone",
+  "callsMicrophoneDialogMessage": "01 Chat utilise le microphone uniquement pendant les appels. Autorisez l’accès pour répondre et rappeler.",
+  "callsMicrophoneDialogContinue": "Continuer",
+  "availabilityLabel": "Statut d'appel",
+  "availabilityAvailable": "Disponible",
+  "availabilityPaused": "En pause",
+  "availabilityBusy": "En appel",
+  "availabilityOffline": "Hors ligne",
+  "availabilityAvailableHint": "Vous recevez les appels des clients.",
+  "availabilityPausedHint": "Vous ne recevez plus d'appels.",
+  "availabilityBusyHint": "Les nouveaux appels vont à vos collègues.",
+  "availabilityOfflineHint": "Service d'appels non joignable.",
+  "incomingCallsTitle": "{count, plural, =1{Appel entrant} other{{count} appels entrants}}",
+  "@incomingCallsTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "incomingCallAccept": "Répondre",
+  "incomingCallDecline": "Refuser",
+  "incomingCallWaiting": "Attend depuis {duration}",
+  "@incomingCallWaiting": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "callsWaitingQueue": "{count, plural, =1{1 appel en attente} other{{count} appels en attente}}",
+  "@callsWaitingQueue": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "callDurationSeconds": "{seconds} s",
+  "@callDurationSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "callDurationMinutes": "{minutes} min {seconds} s",
+  "@callDurationMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "callRoleClient": "Client",
+  "callRoleDriver": "Livreur",
+  "callRoleVendor": "Vendeur",
+  "callStatusRinging": "Sonnerie…",
+  "callStatusIncomingRinging": "Entrant · sonnerie",
+  "callStatusInProgress": "En cours",
+  "callStatusIncomingInProgress": "Entrant · en cours",
+  "callStatusDeclined": "Refusé",
+  "callStatusCancelled": "Annulé",
+  "callStatusNoAnswer": "Sans réponse",
+  "callStatusMissed": "Manqué",
+  "callStatusAnswered": "Répondu",
+  "callStatusUnavailable": "Support indisponible",
+  "callStatusEnded": "Terminé",
+  "callStatusIncomingEnded": "Entrant · terminé",
+  "callOutgoing": "Sortant · {status}",
+  "@callOutgoing": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "callAnsweredBy": "Répondu par {name}",
+  "@callAnsweredBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "callStartedBy": "Lancé par {name}",
+  "@callStartedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "callEndReasonEndedByYou": "Vous avez raccroché",
+  "callEndReasonEndedByPeer": "Raccroché par l'interlocuteur",
+  "callEndReasonPeerLeft": "Interlocuteur déconnecté",
+  "callEndReasonAudioFailed": "Échec de la connexion audio",
+  "callEndReasonNetwork": "Coupure réseau",
+  "callEndReasonTimeout": "Personne n'a répondu à temps",
+  "callEndReasonNoAgent": "Aucun agent disponible",
+  "callEndReasonDeclined": "Refusé",
+  "callEndReasonCancelled": "Raccroché par l'appelant",
+  "callEndReasonServerRestart": "Redémarrage du service",
+  "callEndReasonOtherDevice": "Pris sur un autre appareil",
+  "callEndReasonRevoked": "Accès révoqué",
+  "callEndReasonMicrophone": "Microphone indisponible",
+  "callDirectionIncoming": "Entrant",
+  "@callDirectionIncoming": {
+    "description": "Call history: short status of an answered incoming call"
+  },
+  "callDirectionOutgoing": "Sortant",
+  "@callDirectionOutgoing": {
+    "description": "Call history: short status of an answered outgoing callback"
+  },
+  "callsYesterday": "Hier",
+  "@callsYesterday": {
+    "description": "Call history: time column for a call made yesterday"
+  },
+  "callsByYou": "Vous",
+  "@callsByYou": {
+    "description": "Call history: the signed-in agent, shown instead of their own name"
+  },
+  "callCallback": "Rappeler",
+  "callCallbackTooltip": "Appeler",
+  "callOpenConversation": "Ouvrir la conversation",
+  "callMinimize": "Réduire",
+  "callNoActive": "Aucun appel en cours",
+  "callPlacing": "Appel en cours…",
+  "callIncomingAudio": "Appel audio entrant",
+  "callConnecting": "Connexion audio…",
+  "callMute": "Couper le micro",
+  "callUnmute": "Activer le micro",
+  "callSpeaker": "Haut-parleur",
+  "callEarpiece": "Écouteur",
+  "callAudioBluetooth": "Bluetooth",
+  "callAudioHeadset": "Casque",
+  "callPeerMuted": "Son micro est coupé",
+  "callHangUp": "Raccrocher",
+  "callHealthLocalPoor": "Votre connexion est instable",
+  "callHealthRemotePoor": "La connexion de votre interlocuteur est instable",
+  "callHealthReconnecting": "Reconnexion audio…",
+  "callSupportBrand": "Support 01Supplies",
+  "callOpen": "Ouvrir l'appel",
+  "callErrorUnauthorized": "Session d'appel expirée. Reconnectez-vous.",
+  "callErrorForbidden": "Action non autorisée sur cet appel.",
+  "callErrorUnavailable": "Service d'appels indisponible pour le moment.",
+  "callErrorBusy": "Vous êtes déjà en appel.",
+  "callErrorAlreadyTaken": "Un collègue a déjà pris cet appel.",
+  "callErrorNotFound": "Cet appel n'existe plus.",
+  "callErrorNotAccepted": "L'appel n'a pas encore été accepté.",
+  "callErrorNetwork": "Connexion au service d'appels impossible. Vérifiez votre réseau.",
+  "callErrorAudio": "La connexion audio a échoué.",
+  "callErrorDisabled": "Les appels sont temporairement désactivés.",
+  "callErrorRateLimited": "Trop de tentatives. Patientez quelques secondes.",
+  "callErrorOtherDevice": "Appel pris sur un autre appareil",
+  "callErrorGeneric": "L'appel a échoué.",
+  "callNotificationTitle": "Appel entrant · {name}",
+  "@callNotificationTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "callRingtoneMute": "Couper la sonnerie",
+  "callRingtoneUnmute": "Activer la sonnerie",
+  "chatOrderNumber": "Commande {number}",
+  "@chatOrderNumber": {
+    "description": "Full order reference below the header of an open support thread",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxOrderNumber": "({number})",
+  "@inboxOrderNumber": {
+    "description": "Order reference shown in parentheses after the contact name",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxTicketUnclaimed": "Non assignée",
+  "@inboxTicketUnclaimed": {
+    "description": "Support request nobody has claimed yet"
+  },
+  "inboxTicketMine": "Vous",
+  "@inboxTicketMine": {
+    "description": "Support request assigned to the signed-in agent"
+  },
+  "inboxTicketAssigned": "Assignée",
+  "@inboxTicketAssigned": {
+    "description": "Support request assigned to an agent whose name is unknown"
+  },
+  "inboxTicketAssignedTo": "Assignée à {name}",
+  "@inboxTicketAssignedTo": {
+    "description": "Accessibility label of a support request assigned to another agent",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "inboxEmpty": "Aucune conversation",
+  "@inboxEmpty": {
+    "description": "Empty conversation list"
+  },
+  "supportCaseTitle": "Dossier support",
+  "supportCaseAssigned": "Responsable",
+  "supportCaseOpen": "Ouvert",
+  "supportCaseInProgress": "En cours",
+  "supportCaseResolved": "Résolu",
+  "supportCaseClosed": "Clos",
+  "supportCaseStatus": "Statut",
+  "supportCaseChange": "Changer le statut",
+  "supportCaseChangeBody": "Passer ce dossier au statut « {status} » ? Le client sera averti.",
+  "supportCaseChangeConfirm": "Confirmer",
+  "supportCaseAssign": "Attribuer à un collègue",
+  "supportCaseAssignConfirm": "Attribuer",
+  "supportCaseAssignBody": "Confier ce dossier à {name} ? Cette personne sera seule responsable du dossier. L’agent précédent perdra sa place dans la discussion.",
+  "supportCaseNoAgent": "Aucun collègue disponible",
+  "supportCaseSearch": "Rechercher un collègue",
+  "supportCaseBack": "Retour au dossier",
+  "supportCaseOrder": "Commande liée",
+  "supportCaseOrderDetails": "Voir la commande",
+  "supportCaseTotal": "Total",
+  "supportCaseOrderPending": "En attente",
+  "supportCaseOrderConfirmed": "Confirmée",
+  "supportCaseOrderPreparing": "En préparation",
+  "supportCaseOrderReady": "Prête",
+  "supportCaseOrderPickedUp": "Récupérée",
+  "supportCaseOrderTransit": "En livraison",
+  "supportCaseOrderDelivered": "Livrée",
+  "supportCaseOrderCancelled": "Annulée",
+  "supportCaseUnavailable": "Impossible de charger le dossier.",
+  "supportCaseOrderUnavailable": "Détails de la commande indisponibles.",
+  "supportCaseDirectoryUnavailable": "Impossible de charger les collègues.",
+  "supportCaseSaveFailed": "Modification impossible. Actualise le dossier avant de réessayer.",
+  "supportCaseDenied": "Ton compte ne dispose pas des droits nécessaires.",
+  "supportCaseStale": "Ce dossier a changé. Vérifie les informations avant de réessayer.",
+  "supportCaseRefresh": "Actualiser le dossier",
+  "supportCaseClose": "Fermer la fiche",
+  "supportCaseAdmin": "Administration",
+  "supportCaseSupport": "Support",
+  "supportCaseSuperAdmin": "Super-administration",
+  "@supportCaseChangeBody": {"placeholders": {"status": {"type": "String"}}},
+  "@supportCaseAssignBody": {"placeholders": {"name": {"type": "String"}}},
+  "inboxToolsAll": "Toutes",
+  "inboxToolsUnread": "Non lues",
+  "inboxToolsUnclaimed": "Non assignées",
+  "inboxToolsMine": "À moi",
+  "inboxToolsArchived": "Archivées",
+  "inboxToolsMuted": "En sourdine",
+  "inboxToolsDrafts": "Brouillons",
+  "inboxToolsFilters": "Filtrer les discussions",
+  "inboxToolsArchive": "Archiver",
+  "inboxToolsUnarchive": "Désarchiver",
+  "inboxToolsMarkRead": "Marquer comme lu",
+  "inboxToolsMarkUnread": "Marquer comme non lu",
+  "inboxToolsMute": "Mettre en sourdine",
+  "inboxToolsUnmute": "Réactiver les notifications",
+  "inboxToolsRemove": "Retirer de ma liste",
+  "inboxToolsRemoveTitle": "Retirer de ma liste ?",
+  "inboxToolsRemoveBody": "Les discussions seront masquées sur cet appareil et réapparaîtront au prochain message. Les messages resteront accessibles aux autres participants.",
+  "inboxToolsConfirmRemove": "Retirer",
+  "inboxToolsSelect": "Sélectionner",
+  "inboxToolsSelectAll": "Tout sélectionner",
+  "inboxToolsSelectNone": "Tout désélectionner",
+  "inboxToolsSelection": "Sélection ({count})",
+  "inboxToolsActions": "Autres actions",
+  "inboxToolsNoResults": "Aucune discussion trouvée",
+  "inboxToolsClearFilters": "Effacer les filtres",
+  "inboxToolsDraft": "Brouillon",
+  "inboxToolsTyping": "écrit…",
+  "inboxToolsSaveFailed": "Impossible d’enregistrer cette modification sur cet appareil.",
+  "inboxToolsReadFailed": "Certaines discussions n’ont pas pu être marquées comme lues. Réessaie.",
+  "inboxToolsSearch": "Rechercher dans tous les messages",
+  "inboxToolsUnavailable": "Discussions indisponibles",
+  "@inboxToolsSelection": {"placeholders": {"count": {"type": "int"}}},
+  "inboxPin": "Épingler",
+  "inboxUnpin": "Désépingler",
+  "inboxPinnedConversation": "Discussion épinglée",
+  "inboxPinnedSection": "Épinglées",
+  "inboxPinnedEmpty": "Aucune discussion épinglée",
+  "threadToolsSearch": "Rechercher",
+  "threadToolsFind": "Rechercher dans la discussion",
+  "threadToolsDate": "Rechercher par date",
+  "threadToolsRecent": "Messages enregistrés sur cet appareil. Ouvrez une discussion pour rechercher plus loin.",
+  "threadToolsPrevious": "Plus ancien",
+  "threadToolsNext": "Plus récent",
+  "threadToolsOlder": "Chercher plus loin",
+  "threadToolsEmpty": "Aucun résultat",
+  "threadToolsMissing": "Message introuvable dans l’historique accessible.",
+  "threadToolsBottom": "Aller au dernier message",
+  "threadToolsUnread": "Messages non lus",
+  "threadToolsHistoryError": "Historique indisponible. Réessayer",
+  "threadToolsAll": "Tout",
+  "threadToolsChats": "Discussions",
+  "threadToolsPhotos": "Photos",
+  "threadToolsVideos": "Vidéos",
+  "threadToolsLocations": "Positions",
+  "threadToolsVoice": "Vocaux",
+  "threadToolsDocuments": "Documents",
+  "threadToolsLinks": "Liens",
+  "threadToolsFavorites": "Favoris",
+  "threadToolsStar": "Ajouter aux favoris",
+  "threadToolsUnstar": "Retirer des favoris",
+  "threadToolsPin": "Épingler pour moi",
+  "threadToolsUnpin": "Désépingler",
+  "threadToolsPinned": "Message épinglé",
+  "threadToolsInfo": "Infos du message",
+  "threadToolsSent": "Envoyé",
+  "threadToolsDelivered": "Distribué",
+  "threadToolsRead": "Lu",
+  "threadToolsForwarded": "Transféré",
+  "threadToolsProfile": "Voir le contact",
+  "threadToolsMedia": "Médias, liens et documents",
+  "threadToolsRefresh": "Actualiser la discussion",
+  "threadToolsUnmute": "Réactiver les notifications",
+  "threadToolsMute": "Mettre en sourdine",
+  "threadToolsSave": "Enregistrer",
+  "threadToolsFailed": "Action impossible. Réessayez.",
+  "threadToolsOrders": "Commandes liées",
+  "threadToolsCopy": "Copier",
+  "threadToolsCopied": "Copié",
+  "threadToolsTicket": "Gérer la demande",
+  "threadToolsNote": "Note privée",
+  "threadToolsPrivate": "Uniquement sur cet appareil et pour ce compte. Invisible du client et des autres agents.",
+  "threadToolsReminder": "Programmer un rappel",
+  "threadToolsClearReminder": "Annuler le rappel",
+  "threadToolsReminderBody": "Une discussion est à suivre. Ouvrez 01 Chat.",
+  "threadToolsReminderSet": "Rappel programmé",
+  "threadToolsReminderError": "Choisissez une date future et vérifiez les autorisations de notification.",
+  "threadToolsLastPosition": "Dernière position",
+  "threadToolsLive": "Position en direct",
+  "threadToolsLiveConfirm": "Pendant 15 minutes, ce message sera actualisé si vous vous déplacez. Le partage s’arrête en quittant la discussion ou en arrière-plan. La dernière position restera visible.",
+  "threadToolsStop": "Arrêter",
+  "threadToolsLiveActive": "Partage de position en cours",
+  "threadToolsLiveFailed": "Partage interrompu. La dernière position envoyée reste visible.",
+  "threadToolsReply": "Répondre",
+  "threadToolsEdit": "Modifier",
+  "threadToolsDelete": "Supprimer",
+  "threadToolsMore": "Plus d’options",
+  "threadToolsSaveFailed": "Impossible d’enregistrer sur cet appareil.",
+  "threadToolsAgent": "Agent assigné",
+  "inboxSupportTab": "Support",
+  "inboxDirectTab": "Direct",
+  "inboxUnreadMessages": "Messages non lus",
+  "inboxSearchHint": "Rechercher une conversation",
+  "@inboxSearchHint": {
+    "description": "Search field hint of the conversation list"
+  },
+  "inboxRoleClient": "Client",
+  "@inboxRoleClient": {
+    "description": "Avatar role indicator: customer"
+  },
+  "inboxRoleDelivery": "Livreur",
+  "@inboxRoleDelivery": {
+    "description": "Avatar role indicator: delivery driver"
+  },
+  "inboxRoleVendor": "Vendeur",
+  "@inboxRoleVendor": {
+    "description": "Avatar role indicator: vendor"
+  },
+  "composeToolsReminderChannel": "Rappels de suivi",
+  "composeToolsReminderShort": "Dans 15 minutes",
+  "composeToolsReminderHour": "Dans une heure",
+  "composeToolsReminderTomorrow": "Demain à 9 h",
+  "composeToolsReminderCustom": "Choisir une date et une heure",
+  "composeToolsReminderCleared": "Rappel annulé",
+  "composeToolsReminderPermission": "Autorisez les notifications de 01 Chat dans les réglages de votre téléphone.",
+  "composeToolsReminderUnavailable": "Les rappels sont disponibles sur Android et iOS.",
+  "composeToolsMenu": "Émojis et mise en forme",
+  "composeToolsQuick": "Réponses rapides",
+  "composeToolsBold": "Gras",
+  "composeToolsItalic": "Italique",
+  "composeToolsStrike": "Barré",
+  "composeToolsHelloKey": "/bonjour",
+  "composeToolsHello": "Bonjour, comment puis-je vous aider ?",
+  "composeToolsOrderKey": "/commande",
+  "composeToolsOrder": "Pouvez-vous me communiquer votre numéro de commande, s’il vous plaît ?",
+  "composeToolsAddressKey": "/adresse",
+  "composeToolsAddress": "Pouvez-vous préciser votre adresse et partager un point de repère pour la livraison ?",
+  "composeToolsDelayKey": "/delai",
+  "composeToolsDelay": "Désolé pour l’attente. Je vérifie où en est votre commande et je reviens vers vous.",
+  "composeToolsThanksKey": "/merci",
+  "composeToolsThanks": "Merci pour votre retour. Bonne journée !",
+  "composeToolsContact": "Contact",
+  "composeToolsContactHint": "Choisissez les coordonnées à insérer dans votre message.",
+  "composeToolsNoContact": "Aucune coordonnée disponible",
+  "composeToolsLive": "Position en direct",
+  "composeToolsScan": "Scanner en PDF",
+  "composeToolsScanFailed": "Impossible de préparer le PDF. Reprenez la photo.",
+  "composeToolsScanning": "Préparation du PDF…",
+  "composeToolsPreview": "Aperçu",
+  "composeToolsPhotoQuality": "Qualité des photos",
+  "composeToolsOriginal": "Haute qualité",
+  "composeToolsStandard": "Économie de données",
+  "composeToolsOriginalDescription": "Photos originales ou retouchées en haute résolution",
+  "composeToolsStandardDescription": "Réduire les grandes photos à 1 280 px",
+  "composeToolsCaption": "Ajouter une légende",
+  "composeToolsComment": "Ajouter un commentaire",
+  "composeToolsAddComment": "Ajouter un commentaire au transfert",
+  "chatAttachTitle": "Joindre",
+  "chatAttachPhotoLibrary": "Photothèque",
+  "chatAttachCamera": "Prendre une photo",
+  "chatMessageDeleted": "Message supprimé",
+  "chatAttachDocument": "Document",
+  "chatAttachVideo": "Vidéo",
+  "chatVideoOpenAction": "Lire la vidéo",
+  "chatVideoUnsupported": "Choisissez une vidéo MP4, MOV, MPEG, AVI, WebM ou MKV.",
+  "chatShowMore": "Voir plus",
+  "chatShowLess": "Voir moins",
+  "chatGoogleMaps": "Google Maps",
+  "chatPhoneWhatsApp": "WhatsApp",
+  "chatPhoneDialer": "Téléphone",
+  "chatLinkOpenFailed": "Impossible d’ouvrir ce lien.",
+  "chatAttachChooseImages": "Choisir des images",
+  "chatAttachChooseDocument": "Choisir un document",
+  "chatDocumentTypeGroup": "Documents",
+  "chatDocumentSave": "Enregistrer une copie…",
+  "chatDocumentOpenAction": "Ouvrir le document",
+  "chatDocumentDownloading": "Téléchargement… {percent} %",
+  "@chatDocumentDownloading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDocumentUploading": "Envoi… {percent} %",
+  "@chatDocumentUploading": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDocumentUnavailable": "Fichier indisponible",
+  "chatDocumentRetry": "Réessayer",
+  "chatDocumentDownloadFailed": "Téléchargement impossible. Vérifiez votre connexion et réessayez.",
+  "chatDocumentExpired": "Le lien du fichier a expiré. Réessayez.",
+  "chatDocumentNoViewer": "Aucune application ne peut ouvrir ce fichier.",
+  "chatDocumentStorageFailed": "Impossible d’enregistrer le fichier sur cet appareil.",
+  "chatDocumentSaved": "Copie enregistrée.",
+  "profilePhotoViewLabel": "Voir la photo de profil de {name}",
+  "@profilePhotoViewLabel": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "profilePhotoUnavailable": "Photo indisponible",
+  "profilePhotoRoleDriver": "Livreur",
+  "profilePhotoRoleClient": "Client",
+  "profilePhotoRoleSupport": "Support",
+  "profilePhotoRoleVendor": "Vendeur",
+  "chatDocumentTooLarge": "Ce fichier dépasse {max} Mo, la taille maximale autorisée.",
+  "@chatDocumentTooLarge": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "chatDocumentEmpty": "Ce fichier est vide.",
+  "chatDocumentUnsupported": "Format non pris en charge. Formats acceptés : PDF, Word, Excel, PowerPoint, TXT et CSV.",
+  "chatDocumentSendFailed": "Envoi du document impossible. Réessayez.",
+  "chatDocumentPickFailed": "Impossible d’accéder aux fichiers.",
+  "chatFileSizeBytes": "o",
+  "chatFileSizeKb": "Ko",
+  "chatFileSizeMb": "Mo",
+  "voiceToolsRecord": "Enregistrer une note vocale",
+  "voiceToolsDiscard": "Supprimer l’enregistrement",
+  "voiceToolsStopped": "Enregistrement interrompu. Réessayez.",
+  "voiceToolsFailed": "Impossible d’enregistrer la note vocale. Réessayez.",
+  "voiceToolsPermission": "Autorisez le microphone pour enregistrer une note vocale.",
+  "voiceToolsTooShort": "Note trop courte. Enregistrez au moins une seconde.",
+  "voiceToolsSlideCancel": "Glisser pour annuler",
+  "voiceToolsLock": "Verrouiller",
+  "voiceToolsPause": "Suspendre l’enregistrement",
+  "voiceToolsResume": "Reprendre l’enregistrement",
+  "voiceToolsReview": "Terminer et écouter",
+  "voiceToolsSend": "Envoyer la note vocale",
+  "voiceToolsSpeed": "Vitesse de lecture",
+  "voiceToolsSpeedOneHalf": "1,5×",
+  "voiceToolsSpeedNormal": "1×",
+  "voiceToolsSpeedDouble": "2×",
+  "voiceToolsNote": "Note vocale",
+  "voiceToolsStop": "Fermer le lecteur",
+  "voiceToolsUnavailable": "Audio indisponible",
+  "voiceToolsRetry": "Réessayer la lecture",
+  "voiceToolsPauseAudio": "Mettre en pause",
+  "voiceToolsPlayAudio": "Lire la note vocale",
+  "voiceToolsTranscribe": "Transcrire",
+  "voiceToolsHide": "Masquer",
+  "voiceToolsShow": "Afficher la transcription",
+  "voiceToolsWorking": "Transcription sur l’appareil…",
+  "voiceToolsTranscriptFailed": "Transcription indisponible sur cet appareil.",
+  "voiceToolsTranscriptLabel": "Transcription automatique",
+  "voiceToolsModelTitle": "Activer la transcription hors ligne ?",
+  "voiceToolsModelNotice": "Télécharger le modèle français de Vosk depuis alphacephei.com (43 Mo, environ 70 Mo une fois installé) ? Vos notes vocales restent sur cet appareil. Les transcriptions automatiques peuvent contenir des erreurs.",
+  "voiceToolsModelDownload": "Télécharger",
+  "voiceToolsModelWorking": "Téléchargement du modèle…",
+  "voiceToolsModelFailed": "Téléchargement impossible. Vérifiez la connexion et l’espace disponible.",
+  "voiceNotePosition": "Position dans la note vocale",
+  "@voiceNotePosition": {
+    "description": "Accessibility label of the voice note waveform slider"
+  },
+  "chatLocationTitle": "Position",
+  "@chatLocationTitle": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationSharedTitle": "Position partagée",
+  "@chatLocationSharedTitle": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationLatitude": "Latitude",
+  "@chatLocationLatitude": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationLongitude": "Longitude",
+  "@chatLocationLongitude": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationCopy": "Copier",
+  "@chatLocationCopy": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationCopied": "Copié",
+  "@chatLocationCopied": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationCopyCoordinates": "Copier les coordonnées",
+  "@chatLocationCopyCoordinates": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationOpenInMaps": "Ouvrir dans Maps",
+  "@chatLocationOpenInMaps": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationOpenFailed": "Aucune application de cartes n'a pu s'ouvrir",
+  "@chatLocationOpenFailed": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationMoreActions": "Plus d'actions",
+  "@chatLocationMoreActions": {
+    "description": "Chat location sharing"
+  },
+  "chatShareLocation": "Envoyer ma position",
+  "@chatShareLocation": {
+    "description": "Chat location sharing"
+  },
+  "chatShareLocationHint": "Partager votre position actuelle",
+  "@chatShareLocationHint": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationLocating": "Localisation en cours…",
+  "@chatLocationLocating": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationConfirmTitle": "Envoyer votre position ?",
+  "@chatLocationConfirmTitle": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationConfirmBody": "Votre position actuelle (précision ±{meters} m) sera partagée dans cette conversation.",
+  "@chatLocationConfirmBody": {
+    "description": "Chat location sharing",
+    "placeholders": {
+      "meters": {
+        "type": "int"
+      }
+    }
+  },
+  "chatLocationSend": "Envoyer",
+  "@chatLocationSend": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationPermissionDenied": "Autorisez l'accès à la position pour la partager.",
+  "@chatLocationPermissionDenied": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationPermissionDeniedForever": "L'accès à la position est bloqué. Activez-le dans les réglages.",
+  "@chatLocationPermissionDeniedForever": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationServiceDisabled": "La localisation est désactivée. Activez-la pour partager votre position.",
+  "@chatLocationServiceDisabled": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationUnavailable": "Impossible d'obtenir votre position. Réessayez.",
+  "@chatLocationUnavailable": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationPreview": "📍 Position",
+  "@chatLocationPreview": {
+    "description": "Chat location sharing"
+  },
+  "chatLocationOpenSettings": "Réglages",
+  "@chatLocationOpenSettings": {
+    "description": "Chat location sharing"
+  },
+  "contactsSearchHint": "Nom, téléphone ou boutique",
+  "contactsFilterAll": "Tous",
+  "contactsFilterDrivers": "Livreurs",
+  "contactsFilterVendors": "Vendeurs",
+  "contactsFilterClients": "Clients",
+  "contactsKindDriver": "Livreur",
+  "contactsKindVendor": "Vendeur",
+  "contactsKindClient": "Client",
+  "contactsNoResultTitle": "Aucun contact trouvé",
+  "contactsNoResultMessage": "Essayez un nom, un numéro ou une boutique.",
+  "contactsUnavailableTitle": "Liste indisponible",
+  "contactsUnavailableMessage": "Cette liste n'a pas pu être chargée. Tirez vers le bas pour réessayer.",
+  "contactsPartialNotice": "Indisponible pour le moment : {sources}",
+  "contactsNoAccount": "Ce contact n'a pas de compte joignable.",
+  "@contactsPartialNotice": {
+    "description": "Contacts directory sources that failed to load",
+    "placeholders": {
+      "sources": {
+        "type": "String"
+      }
+    }
+  },
+  "@contactsSearchHint": {
+    "description": "Contacts directory"
+  },
+  "chatForwardSelect": "Sélectionner",
+  "chatForward": "Transférer",
+  "chatForwardCount": "{count, plural, one{1 message sélectionné} other{{count} messages sélectionnés}}",
+  "chatForwardToMany": "Transférer à {count} destinataires",
+  "chatForwardPartial": "{count, plural, one{Envoi incomplet pour 1 destinataire.} other{Envoi incomplet pour {count} destinataires.}}",
+  "chatForwardTitle": "Transférer vers…",
+  "chatForwardSearch": "Nom, téléphone ou commande",
+  "chatForwardEmpty": "Aucun destinataire trouvé",
+  "chatForwardConfirmed": "Messages transférés",
+  "chatForwardFailed": "Le transfert s’est interrompu. Réessayez pour envoyer les messages restants.",
+  "chatPhotoPreview": "Aperçu photo",
+  "chatPhotoEdit": "Modifier la photo",
+  "chatPhotoApply": "Appliquer les modifications",
+  "chatPhotoUndo": "Annuler la dernière modification",
+  "chatPhotoSend": "Envoyer",
+  "chatPhotoSelect": "Photo {number} sur {total}",
+  "chatPhotoOpenFailed": "Impossible d’ouvrir cette photo.",
+  "chatPhotoSaveFailed": "Impossible de préparer la photo retouchée. Réessayez.",
+  "chatPhotoSendFailed": "Impossible d’envoyer les photos. Réessayez.",
+  "chatPhotoTooMany": "Sélectionnez jusqu’à 10 photos.",
+  "chatPhotoPen": "Dessin libre",
+  "chatPhotoLine": "Ligne",
+  "chatPhotoRectangle": "Rectangle",
+  "chatPhotoOval": "Ovale",
+  "chatPhotoText": "Texte",
+  "chatPhotoTextHint": "Saisir du texte",
+  "chatPhotoPlaceText": "Placer le texte",
+  "chatPhotoMoveText": "Déplacer le texte",
+  "chatPhotoResizeText": "Redimensionner le texte",
+  "chatPhotoThinStroke": "Trait fin",
+  "chatPhotoMediumStroke": "Trait moyen",
+  "chatPhotoThickStroke": "Trait épais",
+  "chatPhotoWhite": "Blanc",
+  "chatPhotoBlack": "Noir",
+  "chatPhotoRed": "Rouge",
+  "chatPhotoYellow": "Jaune",
+  "chatPhotoGreen": "Vert",
+  "chatPhotoBlue": "Bleu",
+  "@chatForwardToMany": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatForwardPartial": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatForwardCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "@chatPhotoSelect": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "total": {
         "type": "int"
       }
     }

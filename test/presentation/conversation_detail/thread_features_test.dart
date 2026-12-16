@@ -1,7 +1,9 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supplies_calls/support.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/platform/app_platform.dart';
 import 'package:supplies_chat_app/core/platform/platform_ui_provider.dart';
@@ -17,9 +19,11 @@ import 'package:supplies_chat_app/presentation/shared/fixtures/conversation_fixt
 import 'package:supplies_chat_app/presentation/shared/models/conversation_view_data.dart';
 
 import 'package:supplies_chat_app/core/providers/messaging/message_provider.dart';
+import 'package:supplies_chat_app/domain/entity/messaging/message_attachment_entity.dart';
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
+import 'package:supplies_chat_app/domain/entity/auth/user_role.dart';
 
 import '../../helpers/test_environment.dart';
 
@@ -27,8 +31,12 @@ import '../../helpers/test_environment.dart';
 const _meId = 'me';
 
 class _StubQueue extends SupportQueue {
+  _StubQueue([this.entry]);
+
+  final ConversationListEntry? entry;
+
   @override
-  Future<List<ConversationListEntry>> build() async => [];
+  Future<List<ConversationListEntry>> build() async => [?entry];
 }
 
 /// Rejoue les fixtures sous forme de messages d'API.
@@ -79,6 +87,7 @@ class _StubThread extends Thread {
     required MessageType type,
     String content = '',
     String? replyTo,
+    List<MessageAttachmentEntity> details = const [],
   }) async => true;
 }
 
@@ -89,7 +98,7 @@ void main() {
     setUpTestEnvironment();
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {ConversationListEntry? entry}) async {
     tester.view.physicalSize = const Size(402, 874);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -97,7 +106,9 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          supportQueueProvider.overrideWith(_StubQueue.new),
+          supportQueueProvider.overrideWith(() => _StubQueue(entry)),
+          if (entry != null)
+            supportCallsEnabledProvider.overrideWithValue(true),
           appPlatformProvider.overrideWithValue(AppPlatform.ios),
           // Le fil vient désormais de l'API : sans injection, l'écran n'a rien
           // à rendre et tous les gestes testés ici deviennent introuvables.
@@ -114,6 +125,32 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
+  }
+
+  for (final role in [UserRole.delivery, UserRole.vendor]) {
+    for (final isSupport in [true, false]) {
+      testWidgets(
+        '${role.name} call action is shown only for support ($isSupport)',
+        (tester) async {
+          await pump(
+            tester,
+            entry: ConversationListEntry(
+              conversationId: 'c1',
+              title: role.name,
+              preview: '',
+              date: DateTime.utc(2026),
+              peerRole: role,
+              isSupport: isSupport,
+              ticketId: isSupport ? 'ticket-1' : null,
+            ),
+          );
+          expect(
+            find.byIcon(Icons.phone_outlined),
+            isSupport ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
   }
 
   group('séparateurs de jour', () {
@@ -146,6 +183,8 @@ void main() {
         await tester.drag(find.byType(StickyDateList), const Offset(0, 300));
         await tester.pump();
       }
+      // Let the double-tap recognizer release the final drag pointer.
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(DatePill), findsAtLeastNWidgets(1));
     });
   });
@@ -188,8 +227,66 @@ void main() {
     // gestes d'appui long concurrents sur la même bulle laissaient le menu
     // natif l'emporter, et les réactions restaient inatteignables.
     expect(find.byType(ReactionBar), findsOneWidget);
+    final emoji = find.descendant(
+      of: find.byType(ReactionBar),
+      matching: find.text('👍'),
+    );
+    expect(emoji, findsOneWidget);
+    expect(
+      DefaultTextStyle.of(tester.element(emoji)).style.decoration,
+      isNot(TextDecoration.underline),
+    );
     expect(find.text('Répondre'), findsOneWidget);
     expect(find.text('Copier'), findsOneWidget);
+  });
+
+  testWidgets('web links are interactive in both message directions', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: [
+              for (final isMine in [true, false])
+                ChatBubble(
+                  message: ChatMessageData(
+                    id: 'link-$isMine',
+                    text: 'See https://example.test/a?ref=chat.',
+                    timeLabel: '09:28',
+                    isMine: isMine,
+                  ),
+                  isFirstOfGroup: true,
+                  isLastOfGroup: true,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    final links = <TextSpan>[];
+    for (final text in tester.widgetList<Text>(find.byType(Text))) {
+      text.textSpan?.visitChildren((span) {
+        if (span is TextSpan && span.recognizer is TapGestureRecognizer) {
+          links.add(span);
+        }
+        return true;
+      });
+    }
+    for (final link in links) {
+      final color = link.style!.color!;
+      expect(color.b, greaterThan(color.r));
+      expect(color.b, greaterThan(color.g));
+      expect(link.style?.decorationColor, color);
+      expect(link.style?.decoration, TextDecoration.underline);
+      expect(link.style?.decorationThickness, inInclusiveRange(1.0, 1.3));
+      expect(link.style?.fontWeight, FontWeight.w500);
+      expect((color.g - color.r).abs(), lessThan(0.20));
+    }
+    expect(links.map((span) => span.text), [
+      'https://example.test/a?ref=chat',
+      'https://example.test/a?ref=chat',
+    ]);
   });
 
   testWidgets('la citation renvoie vers le message d’origine', (tester) async {

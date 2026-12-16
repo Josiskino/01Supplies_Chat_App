@@ -8,6 +8,10 @@ list(APPEND FLUTTER_PLUGIN_LIST
   file_selector_windows
   firebase_core
   flutter_acrylic
+  flutter_secure_storage_windows
+  flutter_webrtc
+  geolocator_windows
+  livekit_client
   record_windows
   screen_retriever_windows
   url_launcher_windows

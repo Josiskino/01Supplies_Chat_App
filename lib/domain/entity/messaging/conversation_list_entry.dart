@@ -1,3 +1,4 @@
+import '../../../core/utils/chat_location_message.dart';
 import '../auth/user_role.dart';
 import '../auth/user_entity.dart';
 import 'conversation_entity.dart';
@@ -27,6 +28,9 @@ class ConversationListEntry {
     this.assigneeName,
     this.isUnclaimed = false,
     this.isSupport = false,
+    this.orderNumber,
+    this.isGeneralSupport = false,
+    this.isDirectCustomerSupport = false,
   });
 
   final String conversationId;
@@ -59,26 +63,48 @@ class ConversationListEntry {
   /// on est déjà participant d'une conversation qu'on a soi-même ouverte.
   final bool isUnclaimed;
 
+  /// Human number of the order the support request is about, if known.
+  final String? orderNumber;
+
+  /// Support request with no order linked.
+  final bool isGeneralSupport;
+
+  /// Support request opened from the customer app's Messages tab.
+  final bool isDirectCustomerSupport;
+
+  bool get isInSupportInbox =>
+      (isSupport || ticketId != null) && !isDirectCustomerSupport;
+
   /// Construit une ligne à partir d'une demande de support.
   factory ConversationListEntry.fromTicket(
     SupportTicketEntity ticket, {
     String? me,
     UserEntity? lastSender,
-  }) => ConversationListEntry(
-    conversationId: ticket.conversationId,
-    title: ticket.authorName,
-    preview: formatPreview(ticket.preview, me: me, sender: lastSender),
-    date: ticket.displayDate,
-    avatarUrl: ticket.author?.avatarUrl,
-    peerRole: ticket.author?.role,
-    peerId: ticket.author?.id,
-    unreadCount: ticket.displayUnreadCount,
-    ticketId: ticket.id,
-    isSupport: true,
-    assigneeId: ticket.assigneeId,
-    assigneeName: ticket.assigneeName,
-    isUnclaimed: ticket.isUnclaimed && ticket.status.isActive,
-  );
+  }) {
+    final hasNoOrder = ticket.orderId?.isEmpty ?? true;
+    return ConversationListEntry(
+      conversationId: ticket.conversationId,
+      title: ticket.authorName,
+      preview: formatPreview(ticket.preview, me: me, sender: lastSender),
+      date: ticket.displayDate,
+      avatarUrl: ticket.author?.avatarUrl,
+      peerRole: ticket.author?.role,
+      peerId: ticket.author?.id,
+      unreadCount: ticket.displayUnreadCount,
+      ticketId: ticket.id,
+      isSupport: true,
+      assigneeId: ticket.assigneeId,
+      assigneeName: ticket.assigneeName,
+      isUnclaimed: ticket.isUnclaimed && ticket.status.isActive,
+      orderNumber: ticket.orderNumber,
+      isGeneralSupport: hasNoOrder,
+      isDirectCustomerSupport:
+          hasNoOrder && ticket.subject.trim() == _directCustomerSubject,
+    );
+  }
+
+  // The customer app sets this subject when opening a ticket from Messages.
+  static const _directCustomerSubject = 'Message direct client';
 
   /// Construit une ligne à partir d'une conversation sans dossier.
   ///
@@ -94,9 +120,7 @@ class ConversationListEntry {
 
     return ConversationListEntry(
       conversationId: conversation.id,
-      title: other?.displayName.isNotEmpty == true
-          ? other!.displayName
-          : (conversation.isSupport ? 'Demande de support' : 'Conversation'),
+      title: conversationTitleFor(conversation, me: me),
       ticketId: conversation.supportTicketId,
       isSupport: conversation.isSupport,
       preview: formatPreview(
@@ -112,6 +136,38 @@ class ConversationListEntry {
     );
   }
 
+  /// Name of a conversation without a ticket, from [me]'s point of view.
+  ///
+  /// The messaging service embeds `participants[].user`, but falls back to a
+  /// bare `{id}` when the user service does not answer in time: the row then
+  /// read "Conversation" with a "C" avatar. The author of the last message,
+  /// when it is not [me], names the thread instead, then the other person's
+  /// role ("Livreur", "Client"…), before the generic label.
+  static String conversationTitleFor(
+    ConversationEntity conversation, {
+    required String? me,
+  }) {
+    final others = conversation.participants.where((p) => p.id != me);
+    for (final other in others) {
+      final name = other.displayName.trim();
+      if (name.isNotEmpty) return name;
+    }
+    final sender = conversation.lastSender;
+    if (sender != null && sender.id != me) {
+      final name = sender.displayName.trim();
+      if (name.isNotEmpty) return name;
+    }
+    final role = others.map((p) => p.role).nonNulls.firstOrNull;
+    final roleLabel = switch (role) {
+      UserRole.client => 'Client',
+      UserRole.delivery => 'Livreur',
+      UserRole.vendor => 'Vendeur',
+      _ => null,
+    };
+    if (roleLabel != null) return roleLabel;
+    return conversation.isSupport ? 'Demande de support' : 'Conversation';
+  }
+
   /// Collapse message paragraphs before the row truncates its single line.
   static String formatPreview(
     String content, {
@@ -119,7 +175,10 @@ class ConversationListEntry {
     UserEntity? sender,
     String? senderId,
   }) {
-    final text = content.replaceAll(RegExp(r'\s+'), ' ').trim();
+    // A shared location reads as its label in the inbox, not as a raw link.
+    final text = ChatLocation.isLocationMessage(content)
+        ? '${ChatLocation.marker} ${ChatLocation.label}'
+        : content.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (me != null && (senderId ?? sender?.id) == me) return 'Vous : $text';
     if (sender != null &&
         const {

@@ -1,21 +1,25 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../../data/datasources/abstract/messaging/message_datasource_contract.dart';
 import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../data/repository/message_repository_impl.dart';
+import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
 import '../../../domain/repository/messaging/message_repository.dart';
 import '../../../domain/usecases/messaging/message_usecases.dart';
 import '../../abstract/failure.dart';
 import '../../services/audio_recording_service.dart';
+import '../../services/document_file_service.dart';
 import '../auth/auth_provider.dart';
 import '../../../domain/repository/media/media_repository.dart';
 import '../media/media_provider.dart';
 import '../realtime/realtime_provider.dart';
 import '../realtime/push_provider.dart';
 import 'support_provider.dart';
+import 'thread_snapshot_store.dart';
 import '../request/api_provider.dart';
 
 part 'message_provider.g.dart';
@@ -82,13 +86,24 @@ class OutgoingAttachment {
     required this.type,
     required this.content,
     this.replyTo,
+    this.details = const [],
   });
   final String id;
   final List<String> paths;
   final MessageType type;
   final String content;
   final String? replyTo;
+
+  /// Local name, size and MIME type of each file, shown by the pending bubble
+  /// (a document tile needs its name before any server metadata exists).
+  final List<MessageAttachmentEntity> details;
   final Map<String, String> mediaIds = {};
+
+  /// Upload progress between 0 and 1, listened to by the pending bubble.
+  ///
+  /// A listenable rather than thread state: rebuilding the whole thread on
+  /// every progress tick would make scrolling stutter during the upload.
+  final ValueNotifier<double> progress = ValueNotifier(0);
 }
 
 @riverpod
@@ -137,18 +152,83 @@ class Thread extends _$Thread {
     _releaseRetries = null;
     _readFingerprint = null;
     hasMore = true;
-    final repository = ref.read(messageRepositoryProvider);
-    final result = await repository.fetchMessages(
-      FetchMessagesParams(conversationId: conversationId),
-    );
+    final store = ref.read(threadSnapshotStoreProvider);
+    final snapshot = owner == null
+        ? null
+        : await store.load(owner, conversationId);
     if (!_current(owner, generation)) return const ThreadMessages([]);
-    if (result.isLeft()) {
-      final failure = result.getLeft().toNullable()!;
-      if (failure is ForbiddenFailure) return const ThreadLocked();
-      throw Exception(failure.message);
+    final entry = ref
+        .read(supportQueueProvider)
+        .value
+        ?.where((item) => item.conversationId == conversationId)
+        .firstOrNull;
+    final validatedAt = snapshot?.validatedAt;
+    final latest = snapshot?.messages.lastOrNull;
+    final useSnapshot =
+        snapshot != null &&
+        entry != null &&
+        (entry.ticketId == null
+            ? !entry.isSupport
+            : entry.assigneeId == owner) &&
+        validatedAt != null &&
+        DateTime.now().difference(validatedAt) <
+            ThreadSnapshotStore.freshness &&
+        !entry.date.isAfter(latest?.sentAt ?? validatedAt);
+    List<MessageEntity> messages;
+    if (useSnapshot) {
+      messages = snapshot.messages;
+      hasMore = snapshot.hasMore;
+      _readFingerprint = snapshot.readId;
+    } else {
+      final fetchStartedAt = DateTime.now();
+      final result = await ref
+          .read(messageRepositoryProvider)
+          .fetchMessages(FetchMessagesParams(conversationId: conversationId));
+      if (!_current(owner, generation)) return const ThreadMessages([]);
+      if (result.isLeft()) {
+        final failure = result.getLeft().toNullable()!;
+        if (failure is ForbiddenFailure) {
+          if (owner != null) unawaited(store.remove(owner, conversationId));
+          return const ThreadLocked();
+        }
+        throw Exception(failure.message);
+      }
+      final page = result.getRight().toNullable()!;
+      final boundary = page.isEmpty
+          ? null
+          : page.reduce((a, b) => a.sentAt.isBefore(b.sentAt) ? a : b).sentAt;
+      final refreshedCache = owner == null
+          ? null
+          : await store.load(owner, conversationId);
+      if (!_current(owner, generation)) return const ThreadMessages([]);
+      final older =
+          page.length >= 50 &&
+              boundary != null &&
+              refreshedCache?.validatedAt != null
+          ? refreshedCache!.messages
+                .where((m) => m.sentAt.isBefore(boundary))
+                .toList()
+          : const <MessageEntity>[];
+      final live = (refreshedCache?.messages ?? const <MessageEntity>[])
+          .where((m) => m.sentAt.isAfter(fetchStartedAt))
+          .toList();
+      messages = _merge(older, [...live, ...page]);
+      hasMore =
+          page.length >= 50 &&
+          (older.isEmpty || (refreshedCache?.hasMore ?? true));
+      _readFingerprint = refreshedCache?.readId;
+      if (owner != null) {
+        unawaited(
+          store.save(
+            owner,
+            conversationId,
+            messages,
+            hasMore: hasMore,
+            validatedAt: fetchStartedAt,
+          ),
+        );
+      }
     }
-    final messages = result.getRight().toNullable()!;
-    hasMore = messages.length >= 50;
     _historyIds.addAll(messages.map((m) => m.id));
     final events = ref.read(messageEventsProvider);
     unawaited(events.watchConversation(conversationId));
@@ -161,7 +241,33 @@ class Thread extends _$Thread {
     ref.onDispose(sub.cancel);
     final receipts = events.conversationEvents.listen((event) {
       if (event.conversationId != conversationId ||
-          !_current(owner, generation)) {
+          !_current(owner, generation) ||
+          state.value is ThreadLocked) {
+        return;
+      }
+      final incoming = event.newMessage;
+      if (incoming != null) {
+        final existing = _messages
+            .where((m) => m.id == incoming.id)
+            .firstOrNull;
+        if (existing != null) return;
+        final sender = _messages.reversed
+            .where((m) => m.senderId == incoming.senderId && m.sender != null)
+            .firstOrNull
+            ?.sender;
+        final reply = _messages
+            .where((m) => m.id == incoming.replyToId)
+            .firstOrNull;
+        _historyIds.add(incoming.id);
+        _publish(
+          _merge(_messages, [
+            incoming.copyWith(
+              sender: sender,
+              replyToContent: reply?.content,
+              replyToAuthor: reply?.sender?.displayName,
+            ),
+          ]),
+        );
         return;
       }
       final delivery = switch (event.eventName) {
@@ -179,7 +285,7 @@ class Thread extends _$Thread {
         final id = (event.data['messageId'] ?? event.data['id'])?.toString();
         if (id != null) {
           _deleted.add(id);
-          state = AsyncData(ThreadMessages(_merge(_messages, const [])));
+          _publish(_merge(_messages, const []));
         }
         return;
       }
@@ -187,23 +293,38 @@ class Thread extends _$Thread {
       final raw = event.data['messageIds'];
       final ids = raw is List ? raw.whereType<String>().toSet() : <String>{};
       if (ids.isEmpty) return;
-      state = AsyncData(
-        ThreadMessages(
-          _messages
-              .map(
-                (m) =>
-                    m.senderId == owner &&
-                        ids.contains(m.id) &&
-                        delivery.index > m.delivery.index
-                    ? m.copyWith(delivery: delivery)
-                    : m,
-              )
-              .toList(),
-        ),
+      _publish(
+        _messages
+            .map(
+              (m) =>
+                  m.senderId == owner &&
+                      ids.contains(m.id) &&
+                      delivery.index > m.delivery.index
+                  ? m.copyWith(delivery: delivery)
+                  : m,
+            )
+            .toList(),
       );
     });
     ref.onDispose(receipts.cancel);
     return ThreadMessages(_merge(const [], messages));
+  }
+
+  void _publish(List<MessageEntity> messages, {DateTime? validatedAt}) {
+    state = AsyncData(ThreadMessages(messages));
+    final owner = _owner;
+    if (owner == null || !ref.mounted) return;
+    unawaited(
+      ref
+          .read(threadSnapshotStoreProvider)
+          .save(
+            owner,
+            conversationId,
+            messages,
+            hasMore: hasMore,
+            validatedAt: validatedAt,
+          ),
+    );
   }
 
   List<MessageEntity> _merge(
@@ -212,23 +333,22 @@ class Thread extends _$Thread {
   ) {
     final byId = {
       for (final message in current)
-        if (!_deleted.contains(message.id)) message.id: message,
+        message.id: _deleted.contains(message.id) && !message.isDeleted
+            ? message.asDeleted()
+            : message,
     };
     for (final message in incoming) {
-      if (_deleted.contains(message.id)) {
-        continue;
-      }
       final old = byId[message.id];
-      byId[message.id] =
-          old != null && old.delivery.index > message.delivery.index
-          ? message.copyWith(delivery: old.delivery)
+      final updated = _deleted.contains(message.id) || old?.isDeleted == true
+          ? (message.isDeleted ? message : message.asDeleted())
           : message;
+      byId[message.id] =
+          old != null && old.delivery.index > updated.delivery.index
+          ? updated.copyWith(delivery: old.delivery)
+          : updated;
     }
     final merged = byId.values.toList()
-      ..sort((a, b) {
-        final date = a.sentAt.compareTo(b.sentAt);
-        return date == 0 ? a.id.compareTo(b.id) : date;
-      });
+      ..sort(ThreadSnapshotStore.compareMessages);
     return merged;
   }
 
@@ -263,6 +383,9 @@ class Thread extends _$Thread {
     return claimed && _current(owner, generation);
   }
 
+  String? _lastConfirmedMessageId;
+  String? get lastConfirmedMessageId => _lastConfirmedMessageId;
+
   Future<bool> send(
     String content, {
     String? replyTo,
@@ -275,6 +398,7 @@ class Thread extends _$Thread {
     final owner = _owner;
     final generation = _generation;
     final lease = ref.keepAlive();
+    _lastConfirmedMessageId = null;
     _sending = true;
     try {
       if (!await _ensureParticipation(owner, generation)) return false;
@@ -315,28 +439,33 @@ class Thread extends _$Thread {
         );
     if (!_current(owner, generation)) return false;
     if (result.isLeft()) {
-      ref.invalidate(supportQueueProvider);
+      requestSupportQueueRefresh(ref);
       return false;
     }
     final message = result.getRight().toNullable()!;
-    state = AsyncData(ThreadMessages(_merge(_messages, [message])));
+    _lastConfirmedMessageId = message.id;
+    _publish(_merge(_messages, [message]));
     ref.read(supportQueueProvider.notifier).recordActivity(message);
-    ref.invalidate(supportQueueProvider);
+    requestSupportQueueRefresh(ref);
     return true;
   }
 
   Future<void> markRead() async {
     if (_reading || _messages.isEmpty) return;
+    final confirmed = _messages.where((m) => !m.isPending && !m.isFailed);
     ref
         .read(supportQueueProvider.notifier)
-        .markConversationRead(conversationId);
+        .markConversationRead(
+          conversationId,
+          through: confirmed.isEmpty ? null : confirmed.last.sentAt,
+        );
     final owner = _owner;
     final generation = _generation;
     final incoming = _messages.where(
       (m) => m.senderId != owner && !m.isPending && !m.isFailed,
     );
-    final fingerprint = incoming.map((m) => m.id).join('|');
-    if (fingerprint.isEmpty || fingerprint == _readFingerprint) return;
+    final fingerprint = incoming.lastOrNull?.id;
+    if (fingerprint == null || fingerprint == _readFingerprint) return;
     _reading = true;
     try {
       await ref
@@ -350,33 +479,41 @@ class Thread extends _$Thread {
           ?.where((e) => e.conversationId == conversationId)
           .firstOrNull;
       if (entry?.ticketId != null && entry?.assigneeId != owner) return;
-      final ids = incoming.map((m) => m.id).toList();
-      for (var start = 0; start < ids.length; start += 100) {
-        final end = start + 100 < ids.length ? start + 100 : ids.length;
-        final result = await ref
-            .read(markReadUseCaseProvider)
-            .call(
-              MarkReadParams(
-                conversationId,
-                messageIds: ids.sublist(start, end),
-              ),
-            );
-        if (!_current(owner, generation) || result.isLeft()) return;
-      }
+      // Acknowledge the whole conversation, not only the loaded window. The
+      // server's unread count covers every message without this user's read
+      // receipt, including history older than the first page and messages
+      // posted before a claim: listing only loaded ids left those unread
+      // forever, and the badge came back on every restart.
+      final result = await ref
+          .read(markReadUseCaseProvider)
+          .call(MarkReadParams(conversationId));
+      if (!_current(owner, generation) || result.isLeft()) return;
       if (_current(owner, generation)) {
         _readFingerprint = fingerprint;
-        ref.invalidate(supportQueueProvider);
+        if (owner != null) {
+          unawaited(
+            ref
+                .read(threadSnapshotStoreProvider)
+                .markRead(owner, conversationId, fingerprint),
+          );
+        }
+        requestSupportQueueRefresh(ref);
       }
     } finally {
       _reading = false;
     }
   }
 
+  /// Upload progress of a pending attachment message, if any.
+  ValueListenable<double>? uploadProgress(String messageId) =>
+      _outgoing[messageId]?.progress;
+
   Future<bool> sendAttachments({
     required List<String> filePaths,
     required MessageType type,
     String content = '',
     String? replyTo,
+    List<MessageAttachmentEntity> details = const [],
   }) async {
     if (filePaths.isEmpty || filePaths.length > 10) return false;
     final operation = OutgoingAttachment(
@@ -385,6 +522,7 @@ class Thread extends _$Thread {
       type: type,
       content: content,
       replyTo: replyTo,
+      details: List.unmodifiable(details),
     );
     _outgoing[operation.id] = operation;
     if (_sending) {
@@ -398,6 +536,7 @@ class Thread extends _$Thread {
         delivery: MessageDelivery.sent,
         sentAt: DateTime.now(),
         attachments: operation.paths,
+        attachmentDetails: operation.details,
         replyToId: replyTo,
         isFailed: true,
       );
@@ -412,6 +551,7 @@ class Thread extends _$Thread {
     if (_sending) return;
     final operation = _outgoing.remove(id);
     if (operation == null) return;
+    operation.progress.dispose();
     if (_outgoing.isEmpty) {
       _releaseRetries?.call();
       _releaseRetries = null;
@@ -436,6 +576,9 @@ class Thread extends _$Thread {
     final generation = _generation;
     final lease = ref.keepAlive();
     _sending = true;
+    // A retry resumes after the files that already reached the server.
+    operation.progress.value =
+        operation.mediaIds.length / operation.paths.length;
     final pending = MessageEntity(
       id: operation.id,
       conversationId: conversationId,
@@ -446,6 +589,7 @@ class Thread extends _$Thread {
       delivery: MessageDelivery.sent,
       sentAt: DateTime.now(),
       attachments: operation.paths,
+      attachmentDetails: operation.details,
       replyToId: operation.replyTo,
       isPending: true,
     );
@@ -453,15 +597,41 @@ class Thread extends _$Thread {
     bool sent = false;
     try {
       if (!await _ensureParticipation(owner, generation)) return false;
-      for (final path in operation.paths) {
+      final count = operation.paths.length;
+      for (final (index, path) in operation.paths.indexed) {
         if (operation.mediaIds.containsKey(path)) continue;
-        final upload = await ref
-            .read(uploadMediaUseCaseProvider)
-            .call(UploadMediaParams(path));
+        final isVideo =
+            index < operation.details.length &&
+            operation.details[index].kind == AttachmentKind.video;
+        void reportProgress(int sent, int total) {
+          if (total <= 0 || !_current(owner, generation)) return;
+          final fraction = sent / total * (isVideo ? 0.9 : 1);
+          operation.progress.value = ((index + fraction) / count).clamp(
+            0.0,
+            1.0,
+          );
+        }
+
+        final String? mediaId;
+        if (isVideo) {
+          mediaId = await ref
+              .read(privateVideoUploadProvider)
+              .upload(
+                path,
+                idempotencyKey: '$conversationId-${operation.id}-$index',
+                isActive: () => _current(owner, generation),
+                onProgress: reportProgress,
+              );
+        } else {
+          final upload = await ref
+              .read(uploadMediaUseCaseProvider)
+              .call(UploadMediaParams(path, onProgress: reportProgress));
+          mediaId = upload.getRight().toNullable()?.id;
+        }
         if (!_current(owner, generation)) return false;
-        final media = upload.getRight().toNullable();
-        if (media == null || media.id.isEmpty) return false;
-        operation.mediaIds[path] = media.id;
+        if (mediaId == null || mediaId.isEmpty) return false;
+        operation.mediaIds[path] = mediaId;
+        operation.progress.value = (index + 1) / count;
       }
       sent = await _transmit(
         operation.content,
@@ -480,7 +650,7 @@ class Thread extends _$Thread {
       if (_current(owner, generation)) {
         final retained = _messages.where((m) => m.id != operation.id).toList();
         if (sent) {
-          _outgoing.remove(operation.id);
+          _outgoing.remove(operation.id)?.progress.dispose();
           for (final path in operation.paths) {
             if (operation.type == MessageType.audio) {
               unawaited(deleteTemporaryVoiceRecording(path));
@@ -502,15 +672,34 @@ class Thread extends _$Thread {
     }
   }
 
+  /// Fresh signed URL for one attachment, renewed through its media id.
+  Future<String?> refreshAttachmentUrl(String mediaId) async {
+    final owner = _owner;
+    final generation = _generation;
+    final result = await ref.read(mediaRepositoryProvider).getById(mediaId);
+    if (!_current(owner, generation)) return null;
+    final direct = result.getRight().toNullable()?.url;
+    if (direct?.isNotEmpty == true) return direct;
+    final message = _messages
+        .where((m) => m.attachmentMediaIds.contains(mediaId))
+        .firstOrNull;
+    if (message == null) return null;
+    await _refreshMessage(message.id);
+    if (!_current(owner, generation)) return null;
+    final refreshed = _messages.where((m) => m.id == message.id).firstOrNull;
+    return refreshed?.attachmentDetails
+        .where((item) => item.mediaId == mediaId && !item.unavailable)
+        .firstOrNull
+        ?.url;
+  }
+
   Future<String?> refreshVoiceSource(String messageId) async {
     final owner = _owner;
     final generation = _generation;
     final message = _messages.where((m) => m.id == messageId).firstOrNull;
     final mediaId = message?.attachmentMediaIds.firstOrNull;
     if (mediaId != null) {
-      final result = await ref.read(mediaRepositoryProvider).getById(mediaId);
-      if (!_current(owner, generation)) return null;
-      return result.getRight().toNullable()?.url;
+      return refreshAttachmentUrl(mediaId);
     }
     await _refreshMessage(messageId);
     if (!_current(owner, generation)) return null;
@@ -519,6 +708,38 @@ class Thread extends _$Thread {
         .firstOrNull
         ?.attachments
         .firstOrNull;
+  }
+
+  String? get playbackScope {
+    final owner = _owner;
+    if (owner == null) return null;
+    return ThreadSnapshotStore.playbackScope(owner, conversationId);
+  }
+
+  Future<String?> cachedVoiceSource(String messageId, String source) async {
+    final owner = _owner;
+    final generation = _generation;
+    final scope = playbackScope;
+    if (scope == null || DocumentFileService.isLocal(source)) return source;
+    final message = _messages.where((m) => m.id == messageId).firstOrNull;
+    if (message == null) return null;
+    final attachment = message.attachmentDetails
+        .where((a) => a.url == source)
+        .firstOrNull;
+    final file = await ref
+        .read(documentFileServiceProvider)
+        .obtain(
+          source: source,
+          fileName:
+              attachment?.displayName ??
+              MessageAttachmentEntity(url: source).displayName,
+          mediaId:
+              attachment?.mediaId ?? message.attachmentMediaIds.firstOrNull,
+          expectedSize: attachment?.size,
+          playbackScope: scope,
+          renewUrl: () => refreshVoiceSource(messageId),
+        );
+    return _current(owner, generation) ? file.path : null;
   }
 
   Future<bool> react(String messageId, String emoji) => _mutate(
@@ -537,8 +758,8 @@ class Thread extends _$Thread {
     final result = await ref.read(messageRepositoryProvider).delete(messageId);
     if (!_current(owner, generation) || result.isLeft()) return false;
     _deleted.add(messageId);
-    state = AsyncData(ThreadMessages(_merge(_messages, const [])));
-    ref.invalidate(supportQueueProvider);
+    _publish(_merge(_messages, const []));
+    requestSupportQueueRefresh(ref);
     return true;
   }
 
@@ -583,7 +804,7 @@ class Thread extends _$Thread {
     result.match((_) {}, (page) {
       final target = page.where((m) => m.id == id).toList();
       if (target.isNotEmpty) {
-        state = AsyncData(ThreadMessages(_merge(_messages, target)));
+        _publish(_merge(_messages, target));
       }
     });
   }
@@ -609,7 +830,7 @@ class Thread extends _$Thread {
       if (!_current(owner, generation)) return;
       result.match((_) {}, (messages) {
         hasMore = messages.length >= 50;
-        state = AsyncData(ThreadMessages(_merge(_messages, messages)));
+        _publish(_merge(_messages, messages));
       });
     } finally {
       loadingOlder = false;
@@ -630,10 +851,12 @@ class Thread extends _$Thread {
     try {
       do {
         _refreshAgain = false;
+        final startedAt = DateTime.now();
         final known = Set<String>.of(_historyIds);
         var collected = <MessageEntity>[];
         String? cursor;
         var failed = false;
+        var reachedStart = false;
         while (true) {
           final result = await ref
               .read(fetchMessagesUseCaseProvider)
@@ -645,12 +868,24 @@ class Thread extends _$Thread {
               );
           if (!_current(owner, generation)) return;
           if (result.isLeft()) {
+            if (result.getLeft().toNullable() is ForbiddenFailure) {
+              if (owner != null) {
+                unawaited(
+                  ref
+                      .read(threadSnapshotStoreProvider)
+                      .remove(owner, conversationId),
+                );
+              }
+              state = const AsyncData(ThreadLocked());
+              return;
+            }
             failed = true;
             break;
           }
           final page = result.getRight().toNullable()!;
+          reachedStart = page.length < 50;
           collected = _merge(collected, page);
-          if (page.length < 50 ||
+          if (reachedStart ||
               known.isEmpty ||
               page.any((m) => known.contains(m.id))) {
             break;
@@ -671,7 +906,21 @@ class Thread extends _$Thread {
           );
         } else {
           _historyIds.addAll(collected.map((m) => m.id));
-          state = AsyncData(ThreadMessages(_merge(_messages, collected)));
+          final first = collected.firstOrNull?.sentAt;
+          final returnedIds = collected.map((message) => message.id).toSet();
+          final retained = _messages
+              .where(
+                (message) =>
+                    message.isPending ||
+                    message.isFailed ||
+                    !known.contains(message.id) ||
+                    returnedIds.contains(message.id) ||
+                    (!reachedStart &&
+                        (first == null || message.sentAt.isBefore(first))),
+              )
+              .toList();
+          if (reachedStart) hasMore = false;
+          _publish(_merge(retained, collected), validatedAt: startedAt);
         }
       } while (_refreshAgain && _current(owner, generation));
     } finally {

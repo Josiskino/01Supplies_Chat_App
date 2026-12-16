@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -11,19 +10,21 @@ import '../utils/api_response_handler.dart';
 import '../utils/api_types.dart';
 import '../utils/app_logger.dart';
 import '../utils/log_redaction.dart';
-import '../utils/preferences.dart';
+import 'auth_interceptor.dart';
 
 class DioClient implements ApiClientInterface {
   final Dio _dio;
 
-  DioClient({required Dio dio}) : _dio = dio {
-    _dio.interceptors.add(_AuthInterceptor());
+  /// [refreshDio] replaces the client used for `/auth/refresh-tokens`
+  /// (tests only).
+  DioClient({required Dio dio, Dio? refreshDio}) : _dio = dio {
+    _dio.interceptors.add(AuthInterceptor(dio: _dio, refreshDio: refreshDio));
   }
 
   @override
   void setAuthToken(String token) {
-    // Le token est géré par [_AuthInterceptor], qui le relit depuis le stockage
-    // local à chaque requête. Cette méthode reste pour satisfaire l'interface.
+    // The token is handled by [AuthInterceptor], which reads it from local
+    // storage on every request. Kept to satisfy the interface.
   }
 
   Options _defaultOptions([
@@ -214,6 +215,7 @@ class DioClient implements ApiClientInterface {
     Map<String, dynamic>? additionalData,
     Map<String, String>? headers,
     HttpMethod method = HttpMethod.post,
+    void Function(int sent, int total)? onSendProgress,
   }) async {
     final file = await _createSingleFileMultipart(filePath);
 
@@ -232,6 +234,7 @@ class DioClient implements ApiClientInterface {
       fromJson: fromJson,
       headers: headers,
       method: method,
+      onSendProgress: onSendProgress,
     );
   }
 
@@ -278,6 +281,7 @@ class DioClient implements ApiClientInterface {
     required JsonParser<T> fromJson,
     Map<String, String>? headers,
     HttpMethod method = HttpMethod.post,
+    void Function(int sent, int total)? onSendProgress,
   }) async {
     final logger = AppLogger();
 
@@ -296,9 +300,24 @@ class DioClient implements ApiClientInterface {
       final options = _defaultOptions('multipart/form-data', headers);
 
       final response = await switch (method) {
-        HttpMethod.post => _dio.post(path, data: formData, options: options),
-        HttpMethod.put => _dio.put(path, data: formData, options: options),
-        HttpMethod.patch => _dio.patch(path, data: formData, options: options),
+        HttpMethod.post => _dio.post(
+          path,
+          data: formData,
+          options: options,
+          onSendProgress: onSendProgress,
+        ),
+        HttpMethod.put => _dio.put(
+          path,
+          data: formData,
+          options: options,
+          onSendProgress: onSendProgress,
+        ),
+        HttpMethod.patch => _dio.patch(
+          path,
+          data: formData,
+          options: options,
+          onSendProgress: onSendProgress,
+        ),
         _ => throw ArgumentError(
           'Method ${method.name} is not allowed for form data upload',
         ),
@@ -335,245 +354,16 @@ class DioClient implements ApiClientInterface {
   }
 }
 
-/// Hook global de notification d'échec d'authentification.
+/// Global hook invoked once when the session is definitively over.
 ///
-/// À brancher une fois au démarrage (depuis le ViewModel d'auth) pour être
-/// prévenu quand le refresh token n'est plus valide et que la session doit être
-/// fermée.
+/// Wired at startup by the auth notifier, so the app leaves the authenticated
+/// screens when the refresh token is refused. Never invoked for a transient
+/// refresh failure (network, rate limit, 5xx).
 set onAuthInterceptorFailure(VoidCallback? cb) {
-  _AuthInterceptor.onAuthFailure = cb;
+  AuthInterceptor.onAuthFailure = cb;
 }
 
-/// Hook invoqué après un refresh réussi, avec le nouveau token d'accès.
-///
-/// Indispensable pour la messagerie : une connexion Socket.IO conserve le token
-/// figé au handshake et se fait rejeter par le backend après un refresh si elle
-/// n'est pas prévenue de se reconnecter.
+/// Hook invoked after a successful refresh, with the new access token.
 set onAuthTokenRefreshed(void Function(String newToken)? cb) {
-  _AuthInterceptor.onTokenRefreshed = cb;
-}
-
-/// Injecte le token d'authentification et gère son renouvellement.
-class _AuthInterceptor extends QueuedInterceptor {
-  static VoidCallback? onAuthFailure;
-  static void Function(String newToken)? onTokenRefreshed;
-
-  /// Completer partagé : N requêtes qui prennent un 401 simultanément attendent
-  /// **un seul** refresh au lieu d'en déclencher N.
-  static Completer<bool>? _refreshCompleter;
-
-  bool _isAuthEndpoint(String path) {
-    return path.contains('/auth/login') ||
-        path.contains('/auth/refresh-tokens') ||
-        path.contains('/auth/forgot-password') ||
-        path.contains('/auth/reset-password');
-  }
-
-  @override
-  Future<void> onRequest(
-    RequestOptions options,
-    RequestInterceptorHandler handler,
-  ) async {
-    if (_isAuthEndpoint(options.path)) {
-      return handler.next(options);
-    }
-
-    final token = await SharedPreferencesHelper.getValue(StorageKeys.token);
-    final expiryStr = await SharedPreferencesHelper.getValue(
-      StorageKeys.tokenExpires,
-    );
-
-    if (token.isEmpty) {
-      return handler.next(options);
-    }
-
-    var isExpired = false;
-    if (expiryStr.isNotEmpty) {
-      try {
-        final expiry = DateTime.parse(expiryStr);
-        // Marge de 30 s : évite d'émettre une requête avec un token qui expirera
-        // pendant son trajet réseau.
-        if (expiry.difference(DateTime.now()).inSeconds < 30) {
-          isExpired = true;
-        }
-      } catch (_) {
-        // Date illisible : on laisse partir le token tel quel, le 401 tranchera.
-      }
-    }
-
-    if (isExpired) {
-      final success = await _refreshToken();
-      final effectiveToken = success
-          ? await SharedPreferencesHelper.getValue(StorageKeys.token)
-          : token;
-      options.headers['Authorization'] = 'Bearer $effectiveToken';
-    } else {
-      options.headers['Authorization'] = 'Bearer $token';
-    }
-
-    handler.next(options);
-  }
-
-  @override
-  Future<void> onError(
-    DioException err,
-    ErrorInterceptorHandler handler,
-  ) async {
-    final status = err.response?.statusCode;
-    final path = err.requestOptions.path;
-
-    if (status == 401 && !_isAuthEndpoint(path)) {
-      final success = await _refreshToken();
-
-      if (success) {
-        final newToken = await SharedPreferencesHelper.getValue(
-          StorageKeys.token,
-        );
-        final options = err.requestOptions;
-        options.headers['Authorization'] = 'Bearer $newToken';
-
-        try {
-          // Rejoué sur une instance Dio neuve : réutiliser celle du client
-          // ferait repasser par cet interceptor et boucler sur un token refusé.
-          final dio = Dio(
-            BaseOptions(
-              baseUrl: options.baseUrl,
-              connectTimeout: const Duration(seconds: 10),
-              receiveTimeout: const Duration(seconds: 10),
-            ),
-          );
-          final response = await dio.request(
-            options.path,
-            data: options.data,
-            queryParameters: options.queryParameters,
-            options: Options(
-              method: options.method,
-              headers: options.headers,
-              responseType: options.responseType,
-              contentType: options.contentType,
-            ),
-          );
-          return handler.resolve(response);
-        } catch (_) {
-          return handler.next(err);
-        }
-      } else {
-        await _handleLogout();
-      }
-    }
-
-    handler.next(err);
-  }
-
-  /// Rôle du compte connecté, tel que la connexion l'a enregistré.
-  ///
-  /// Repli sur `admin` : cette application n'est ouverte qu'aux équipes, et un
-  /// profil illisible ne doit pas empêcher la session de se renouveler.
-  Future<String> _storedRole() async {
-    try {
-      final raw = await SharedPreferencesHelper.getValue(
-        StorageKeys.userProfile,
-      );
-      if (raw.isEmpty) return 'admin';
-      final role = (jsonDecode(raw) as Map)['role'];
-      return role is String && role.isNotEmpty ? role : 'admin';
-    } catch (_) {
-      return 'admin';
-    }
-  }
-
-  Future<bool> _refreshToken() async {
-    // Un refresh est déjà en vol : on s'y raccroche pour que toutes les requêtes
-    // en attente se débloquent ensemble.
-    final existing = _refreshCompleter;
-    if (existing != null) {
-      return existing.future;
-    }
-
-    final completer = Completer<bool>();
-    _refreshCompleter = completer;
-
-    try {
-      final refreshToken = await SharedPreferencesHelper.getValue(
-        StorageKeys.refreshToken,
-      );
-      if (refreshToken.isEmpty) {
-        completer.complete(false);
-        return false;
-      }
-
-      final dio = Dio(
-        BaseOptions(
-          baseUrl: ApiConstant.baseUrlWithPrefix,
-          connectTimeout: const Duration(seconds: 10),
-          receiveTimeout: const Duration(seconds: 10),
-        ),
-      );
-      // ⚠️ `role` est **obligatoire** : sans lui l'API répond 400
-      // « Request body is required » sur le champ `role`, le renouvellement
-      // échoue, et comme l'intercepteur est un `QueuedInterceptor`, toutes les
-      // requêtes suivantes restent en file. L'application se fige alors sur un
-      // écran de chargement sans qu'aucune erreur ne remonte.
-      //
-      // Le rôle est relu du profil stocké : c'est celui que le serveur a
-      // lui-même attribué à la connexion.
-      final response = await dio.post(
-        'auth/refresh-tokens',
-        data: {'refreshToken': refreshToken, 'role': await _storedRole()},
-      );
-
-      if (response.statusCode == 200) {
-        final data = response.data['data'];
-        final tokens = data?['tokens'];
-        if (tokens != null) {
-          final newAccess = tokens['access']['token'] as String;
-          await SharedPreferencesHelper.setValue(StorageKeys.token, newAccess);
-          await SharedPreferencesHelper.setValue(
-            StorageKeys.tokenExpires,
-            tokens['access']['expires'].toString(),
-          );
-          await SharedPreferencesHelper.setValue(
-            StorageKeys.refreshToken,
-            tokens['refresh']['token'] as String,
-          );
-          try {
-            onTokenRefreshed?.call(newAccess);
-          } catch (e) {
-            AppLogger().error(
-              'onTokenRefreshed callback threw',
-              feature: 'Auth',
-              error: e,
-            );
-          }
-          completer.complete(true);
-          return true;
-        }
-      }
-      completer.complete(false);
-      return false;
-    } catch (e) {
-      AppLogger().error('Token refresh failed', feature: 'Auth', error: e);
-      completer.complete(false);
-      return false;
-    } finally {
-      // Remis à zéro pour que la prochaine expiration ouvre un nouveau cycle.
-      _refreshCompleter = null;
-    }
-  }
-
-  Future<void> _handleLogout() async {
-    await SharedPreferencesHelper.deleteValue(StorageKeys.token);
-    await SharedPreferencesHelper.deleteValue(StorageKeys.tokenExpires);
-    await SharedPreferencesHelper.deleteValue(StorageKeys.refreshToken);
-    await SharedPreferencesHelper.deleteValue(StorageKeys.userProfile);
-    try {
-      onAuthFailure?.call();
-    } catch (e) {
-      AppLogger().error(
-        'onAuthFailure callback threw',
-        feature: 'Auth',
-        error: e,
-      );
-    }
-  }
+  AuthInterceptor.onTokenRefreshed = cb;
 }

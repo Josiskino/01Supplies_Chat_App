@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart' show CancelToken;
 import '../../data/models/messaging/message_model.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,10 +10,18 @@ import '../utils/api_types.dart';
 import '../providers/request/api_provider.dart';
 import '../providers/auth/auth_provider.dart';
 import '../../domain/entity/messaging/conversation_list_entry.dart';
+import '../../domain/entity/messaging/message_attachment_entity.dart';
+import '../../domain/entity/messaging/message_entity.dart';
+import '../providers/media/media_provider.dart';
 import '../providers/messaging/support_provider.dart';
+import '../providers/messaging/thread_snapshot_store.dart';
 import '../providers/realtime/realtime_provider.dart';
 import '../providers/auth/auth_status_provider.dart';
 import '../auth/auth_gate.dart';
+import '../utils/app_logger.dart';
+import '../utils/chat_location_message.dart';
+import '../utils/video_attachment_policy.dart';
+import 'document_file_service.dart';
 import 'pusher_service.dart';
 
 class ConversationRealtimeEvent {
@@ -24,6 +33,22 @@ class ConversationRealtimeEvent {
   final String conversationId;
   final String eventName;
   final Map<String, dynamic> data;
+
+  MessageEntity? get newMessage {
+    if (eventName != 'message.new' ||
+        (data['messageId'] ?? data['id']) is! String ||
+        data['content'] is! String ||
+        data['type'] is! String ||
+        DateTime.tryParse(data['createdAt']?.toString() ?? '') == null) {
+      return null;
+    }
+    final message = MessageModel.fromJson({
+      ...data,
+      'conversationId': conversationId,
+    }).toEntity();
+    return message.id.isEmpty || message.senderId.isEmpty ? null : message;
+  }
+
   static Map<String, dynamic> normalize(Map<String, dynamic> payload) {
     var data = payload;
     for (var i = 0; i < 3; i++) {
@@ -57,7 +82,7 @@ class MessageEventsService with WidgetsBindingObserver {
   MessageEventsService(
     this._ref, {
     PusherService? pusher,
-    this.queueRefreshInterval = const Duration(seconds: 30),
+    this.queueRefreshInterval = const Duration(seconds: 60),
   }) : _pusher = pusher ?? PusherService() {
     WidgetsBinding.instance.addObserver(this);
     _connectionSubscription = _pusher.connectionStates.listen(
@@ -73,11 +98,25 @@ class MessageEventsService with WidgetsBindingObserver {
   final Ref _ref;
   final PusherService _pusher;
   final Duration queueRefreshInterval;
+  final _logger = AppLogger();
+
+  /// Conversation events that can change an inbox row (order, preview,
+  /// existence). `message.new` is also applied locally at once through
+  /// `recordActivity`; the refetch only confirms it.
+  static const _inboxEvents = {
+    'message.new',
+    'message.updated',
+    'message.deleted',
+    'conversation.updated',
+  };
   Timer? _queueRefreshTimer;
   bool _disposed = false;
   int _generation = 0;
   String? _account;
   Future<void> _sessionWork = Future.value();
+  Future<void> _prefetchWork = Future.value();
+  CancelToken _prefetchCancellation = CancelToken();
+  int _pendingPrefetches = 0;
   ProviderSubscription<AsyncValue<List<ConversationListEntry>>>?
   _queueSubscription;
   StreamSubscription<RealtimeConnectionState>? _connectionSubscription;
@@ -98,6 +137,15 @@ class MessageEventsService with WidgetsBindingObserver {
   final _presence = StreamController<ConversationPresence>.broadcast();
   final _incoming = StreamController<IncomingMessage>.broadcast();
   final _incomingSeen = <String>{};
+
+  /// IDs of `message.new` events already received through the socket. A push
+  /// for one of them needs no catch-up fetch.
+  final _socketMessages = <String>{};
+
+  /// Conversation channels confirmed at least once in this session. A later
+  /// confirmation is a resubscription after a reconnect, whose gap may hide
+  /// messages.
+  final _confirmed = <String>{};
   final _catchUp = StreamController<String>.broadcast();
   final _typingChanges = StreamController<ConversationTyping>.broadcast();
   final Map<String, Map<String, String>> _typers = {};
@@ -117,7 +165,10 @@ class MessageEventsService with WidgetsBindingObserver {
   bool get isForeground =>
       WidgetsBinding.instance.lifecycleState == null ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+  static const _subscriptionSucceeded =
+      'pusher_internal:subscription_succeeded';
   static const _convEvents = [
+    _subscriptionSucceeded,
     'message.new',
     'message.updated',
     'message.deleted',
@@ -196,7 +247,7 @@ class MessageEventsService with WidgetsBindingObserver {
               handler: (payload) {
                 if (_current(generation)) {
                   if (event == 'notification') handleNotification(payload);
-                  _ref.invalidate(supportQueueProvider);
+                  requestSupportQueueRefresh(_ref);
                 }
               },
             );
@@ -220,7 +271,7 @@ class MessageEventsService with WidgetsBindingObserver {
               if (_current(generation) &&
                   isForeground &&
                   !_ref.read(supportQueueProvider).isLoading) {
-                _ref.invalidate(supportQueueProvider);
+                requestSupportQueueRefresh(_ref);
               }
             });
           }
@@ -253,10 +304,12 @@ class MessageEventsService with WidgetsBindingObserver {
             .map((entry) => entry.conversationId),
       );
     final removed = _background.difference(wanted);
+    final snapshots = _ref.read(threadSnapshotStoreProvider);
     _background
       ..clear()
       ..addAll(wanted);
     for (final id in _denied.toList()) {
+      unawaited(snapshots.remove(me, id));
       _clearTypers(id);
       await setTyping(id, isTyping: false);
       await _unbindPresence(id);
@@ -345,6 +398,7 @@ class MessageEventsService with WidgetsBindingObserver {
       return;
     }
     final handlers = _bindings.remove(id);
+    _confirmed.remove(id);
     if (handlers == null) {
       return;
     }
@@ -362,28 +416,69 @@ class MessageEventsService with WidgetsBindingObserver {
     String name,
     Map<String, dynamic> payload,
   ) {
+    if (name == _subscriptionSucceeded) {
+      // Messages sent while the channel was down never reach the socket. The
+      // connection-level catch-up runs before the channel authorization ends,
+      // so the thread is refetched again once the subscription is back.
+      if (!_confirmed.add(id)) {
+        _logger.debug('Resubscribed to $id, catching up', feature: 'Realtime');
+        _catchUp.add(id);
+        _requireCatchUp(id);
+      }
+      return;
+    }
     final event = ConversationRealtimeEvent(id, name, payload);
+    final message = event.newMessage;
+    final account = _account;
+    if (account != null && !_denied.contains(id)) {
+      final snapshots = _ref.read(threadSnapshotStoreProvider);
+      if (message != null) {
+        unawaited(snapshots.append(account, message));
+        if (!_socketMessages.contains(message.id)) {
+          _prefetchMedia(account, message);
+        }
+      } else if (name == 'message.updated' ||
+          name == 'message.deleted' ||
+          name == 'message.reaction' ||
+          name == 'message.read' ||
+          name == 'message.delivered') {
+        if (!_foreground.containsKey(id)) {
+          unawaited(snapshots.expire(account, id));
+        }
+      }
+    }
     _events.add(event);
     if (name == 'client-typing') {
       _remoteTyping(id, event.data);
       return;
     }
     if (name == 'message.new') {
+      _remember(
+        _socketMessages,
+        (event.data['messageId'] ?? event.data['id'])?.toString(),
+      );
       _removeTyper(id, event.data['senderId']?.toString());
       _queueDelivered(id, event.data);
       _ref
           .read(supportQueueProvider.notifier)
           .recordActivity(
-            MessageModel.fromJson({
-              ...event.data,
-              'conversationId': id,
-            }).toEntity(),
+            message ??
+                MessageModel.fromJson({
+                  ...event.data,
+                  'conversationId': id,
+                }).toEntity(),
             received:
                 !(isForeground && id == _ref.read(visibleConversationProvider)),
           );
     }
-    _threadEvents.add(id);
-    _ref.invalidate(supportQueueProvider);
+    if ((name == 'message.new' && message == null) ||
+        name == 'conversation.updated') {
+      _requireCatchUp(id);
+    }
+    // Receipts and reactions only change the open thread. Refetching the
+    // whole inbox for each of them spent the API budget (100 list calls per
+    // user per 15 min) and locked the inbox for the rest of the window.
+    if (_inboxEvents.contains(name)) requestSupportQueueRefresh(_ref);
     if (name != 'message.new' ||
         (isForeground && id == _ref.read(visibleConversationProvider))) {
       return;
@@ -405,7 +500,9 @@ class MessageEventsService with WidgetsBindingObserver {
       IncomingMessage(
         conversationId: id,
         author: author.isEmpty ? 'Nouveau message' : author,
-        preview: content.isNotEmpty
+        preview: ChatLocation.isLocationMessage(content)
+            ? '${ChatLocation.marker} ${ChatLocation.label}'
+            : content.isNotEmpty
             ? content
             : switch (data['type']) {
                 'audio' => '🎤 Note vocale',
@@ -417,18 +514,83 @@ class MessageEventsService with WidgetsBindingObserver {
     );
   }
 
+  void _prefetchMedia(String account, MessageEntity message) {
+    if (message.senderId == account || !isForeground) return;
+    final generation = _generation;
+    final cancellation = _prefetchCancellation;
+    for (final file in message.attachmentDetails) {
+      if (_pendingPrefetches >= 12) return;
+      if (file.unavailable ||
+          (file.kind != AttachmentKind.video &&
+              file.kind != AttachmentKind.audio) ||
+          DocumentFileService.isLocal(file.url) ||
+          (file.size ?? 0) <= 0 ||
+          file.size! > VideoAttachmentPolicy.maxBytes) {
+        continue;
+      }
+      _pendingPrefetches++;
+      _prefetchWork = _prefetchWork.then((_) async {
+        try {
+          if (!_current(generation) ||
+              !isForeground ||
+              _denied.contains(message.conversationId)) {
+            return;
+          }
+          await _ref
+              .read(documentFileServiceProvider)
+              .obtain(
+                source: file.url,
+                fileName: file.displayName,
+                mediaId: file.mediaId,
+                expectedSize: file.size,
+                playbackScope: ThreadSnapshotStore.playbackScope(
+                  account,
+                  message.conversationId,
+                ),
+                cancelToken: cancellation,
+              );
+        } catch (_) {
+          // The player can try again with an updated URL.
+        } finally {
+          if (identical(cancellation, _prefetchCancellation)) {
+            _pendingPrefetches--;
+          }
+        }
+      });
+    }
+  }
+
   /// Account notifications also reach support observers who cannot subscribe
   /// to the private conversation until they claim it. Share deduplication with
   /// conversation events and FCM so a single message produces one banner.
-  void handleNotification(Map<String, dynamic> payload) {
+  ///
+  /// The backend triggers the Pusher event before it queues the push, so a
+  /// push for a message the socket has not delivered means the socket missed
+  /// it (half-open after an iOS suspension, channel not subscribed, observer
+  /// without channel access). The thread is then refetched at once instead of
+  /// waiting for a reconnect, and a push from FCM ([viaPush]) also probes the
+  /// socket.
+  void handleNotification(
+    Map<String, dynamic> payload, {
+    bool viaPush = false,
+  }) {
     if (_disposed || _account == null || !isForeground) return;
     final data = ConversationRealtimeEvent.normalize(payload);
     if (data['type'] != 'message.new') return;
     final id = data['conversationId']?.toString();
-    if (id == null ||
-        id.isEmpty ||
-        data['senderId'] == _account ||
-        id == _ref.read(visibleConversationProvider)) {
+    if (id == null || id.isEmpty || data['senderId'] == _account) {
+      return;
+    }
+    final messageId = data['messageId']?.toString();
+    if (messageId == null || !_socketMessages.contains(messageId)) {
+      _logger.debug(
+        'Message $messageId not seen on the socket, catching up $id',
+        feature: 'Realtime',
+      );
+      if (viaPush) _pusher.ensureAlive();
+      _requireCatchUp(id);
+    }
+    if (id == _ref.read(visibleConversationProvider)) {
       return;
     }
     final observer = data['visibility'] == 'observer';
@@ -449,6 +611,11 @@ class MessageEventsService with WidgetsBindingObserver {
                   .toString(),
       ),
     );
+  }
+
+  static void _remember(Set<String> ids, String? id) {
+    if (id == null || id.isEmpty || !ids.add(id)) return;
+    if (ids.length > 256) ids.remove(ids.first);
   }
 
   void _emitIncoming(String? messageId, IncomingMessage message) {
@@ -619,20 +786,31 @@ class MessageEventsService with WidgetsBindingObserver {
     if (_disposed || _account == null) {
       return;
     }
-    _ref.invalidate(supportQueueProvider);
+    requestSupportQueueRefresh(_ref);
     if (_pendingDelivered.isNotEmpty) {
       _deliveryRetries.clear();
       _scheduleDelivery(Duration.zero);
     }
     for (final id in _bindings.keys.toList()) {
       _catchUp.add(id);
-      _threadEvents.add(id);
+      _requireCatchUp(id);
     }
+  }
+
+  void _requireCatchUp(String id) {
+    final account = _account;
+    if (account != null) {
+      unawaited(_ref.read(threadSnapshotStoreProvider).expire(account, id));
+    }
+    _threadEvents.add(id);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // The socket may have died while the app was suspended: probe it now
+      // rather than at the next heartbeat, then refetch what may be missing.
+      _pusher.ensureAlive();
       _catchUpAll();
       for (final id in _foreground.keys.toList()) {
         unawaited(_bindPresence(id, _generation));
@@ -768,7 +946,13 @@ class MessageEventsService with WidgetsBindingObserver {
   }
 
   void _clearLocal() {
+    _prefetchCancellation.cancel();
+    _prefetchCancellation = CancelToken();
+    _prefetchWork = Future.value();
+    _pendingPrefetches = 0;
     _incomingSeen.clear();
+    _socketMessages.clear();
+    _confirmed.clear();
     _queueRefreshTimer?.cancel();
     _deliveryTimer?.cancel();
     _pendingDelivered.clear();

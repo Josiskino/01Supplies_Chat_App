@@ -47,12 +47,15 @@ Future<void> showContextActions({
     barrierColor: Colors.transparent,
     transitionDuration: DesignTokens.durationNormal,
     pageBuilder: (dialogContext, animation, _) {
-      return _ActionsPanel(
-        preview: preview,
-        actions: actions,
-        onReact: onReact,
-        alignEnd: alignEnd,
-        selectedReaction: selectedReaction,
+      return Material(
+        type: MaterialType.transparency,
+        child: _ActionsPanel(
+          preview: preview,
+          actions: actions,
+          onReact: onReact,
+          alignEnd: alignEnd,
+          selectedReaction: selectedReaction,
+        ),
       );
     },
     transitionBuilder: (context, animation, _, child) {

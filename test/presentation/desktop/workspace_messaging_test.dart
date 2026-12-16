@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +10,10 @@ import 'package:supplies_chat_app/core/providers/messaging/pinned_provider.dart'
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
 import 'package:supplies_chat_app/core/providers/realtime/realtime_provider.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
+import 'package:supplies_chat_app/domain/entity/messaging/support_ticket_entity.dart';
 import 'package:supplies_chat_app/presentation/desktop/desktop_workspace_shell.dart';
 import 'package:supplies_chat_app/presentation/desktop/widgets/conversation_list_panel.dart';
+import 'package:supplies_chat_app/presentation/desktop/widgets/presence_avatar.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
 import '../../helpers/test_environment.dart';
 
@@ -54,9 +57,10 @@ void main() {
   ];
   Future<void> pump(
     WidgetTester tester,
-    List<ConversationListEntry> entries,
-  ) async {
-    tester.view.physicalSize = const Size(1400, 900);
+    List<ConversationListEntry> entries, {
+    double width = 1400,
+  }) async {
+    tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -87,6 +91,30 @@ void main() {
     await tester.pump();
   }
 
+  testWidgets('right click toggles the pin without opening the conversation', (
+    tester,
+  ) async {
+    await pump(tester, entries);
+    Iterable<String> rowIds() => tester
+        .widget<ConversationListPanel>(find.byType(ConversationListPanel))
+        .conversations
+        .map((row) => row.id);
+    for (final action in ['Désépingler', 'Épingler']) {
+      await tester.tap(
+        find.text('Real Driver').first,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      expect(
+        rowIds(),
+        action == 'Désépingler' ? ['new', 'old'] : ['old', 'new'],
+      );
+      expect(find.byType(ConversationDetailScreen), findsNothing);
+    }
+  });
+
   testWidgets(
     'desktop uses real queue, pins, shared thread and truthful profile',
     (tester) async {
@@ -111,6 +139,78 @@ void main() {
       expect(find.text('+228 90 11 20 31'), findsNothing);
     },
   );
+  testWidgets('sidebar section badges count unread conversations only', (
+    tester,
+  ) async {
+    await pump(tester, [
+      ConversationListEntry(
+        conversationId: 'new',
+        title: 'Real Customer',
+        preview: 'Latest request',
+        date: DateTime(2026, 2),
+        ticketId: 'ticket',
+        isSupport: true,
+        unreadCount: 3,
+      ),
+      ...entries.skip(1),
+    ]);
+    int badge(String section) => tester
+        .widget<WorkspaceBadge>(
+          find.descendant(
+            of: find
+                .ancestor(of: find.text(section), matching: find.byType(Row))
+                .first,
+            matching: find.byType(WorkspaceBadge),
+          ),
+        )
+        .count;
+    expect(badge('Discussions'), 1);
+    expect(badge('Support'), 1);
+    expect(badge('Direct'), 0, reason: 'A read conversation is not a badge');
+    expect(badge('Non lues'), 1);
+  });
+  for (final width in [1400.0, 950.0]) {
+    testWidgets('desktop Direct section includes customer support at $width', (
+      tester,
+    ) async {
+      final directTicket = ConversationListEntry.fromTicket(
+        SupportTicketEntity(
+          id: 't-client',
+          conversationId: 'client',
+          subject: 'Message direct client',
+          description: 'A direct request',
+          status: TicketStatus.open,
+          priority: TicketPriority.medium,
+          category: 'general',
+          updatedAt: DateTime(2026, 3),
+          unreadCount: 2,
+        ),
+      );
+      await pump(tester, [directTicket, ...entries], width: width);
+
+      final desktopSidebar = width >= WorkspaceBreakpoints.sidebarMin;
+      if (desktopSidebar) {
+        final directRow = find
+            .ancestor(of: find.text('Direct'), matching: find.byType(Row))
+            .first;
+        final badge = tester.widget<WorkspaceBadge>(
+          find.descendant(of: directRow, matching: find.byType(WorkspaceBadge)),
+        );
+        expect(badge.count, 1);
+      } else {
+        expect(find.byKey(const ValueKey('direct-unread')), findsOneWidget);
+      }
+      await tester.tap(find.text('Direct'));
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final list = tester.widget<ConversationListPanel>(
+        find.byType(ConversationListPanel),
+      );
+      expect(list.conversations.map((c) => c.id), ['old', 'client']);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('empty inbox never renders fixture conversations or messages', (
     tester,
   ) async {

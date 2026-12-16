@@ -8,13 +8,17 @@ import '../../core/constants/app_ui_route.dart';
 import '../../core/providers/auth/auth_status_provider.dart';
 import '../../core/providers/navigation/main_tab_provider.dart';
 import '../../core/providers/splash_completed_provider.dart';
+import '../../presentation/widgets/profile_photo/profile_photo_viewer.dart';
 import '../../presentation/main/main_page.dart';
 import '../../presentation/main/nav_destinations.dart';
 import '../../presentation/pages/auth/login_screen.dart';
 import '../../presentation/pages/auth/splash_screen.dart';
 import '../../presentation/pages/call/call_screen.dart';
 import '../../presentation/pages/conversation_detail/conversation_detail_screen.dart';
+import '../../presentation/pages/conversation_detail/forward_messages_screen.dart';
+import '../../presentation/pages/conversation_detail/photo_draft/photo_draft_screen.dart';
 import '../../presentation/pages/settings/settings_screen.dart';
+import '../../presentation/pages/search/search_screen.dart';
 import '../../presentation/widgets/photo/image_viewer_widget.dart';
 
 /// `Listenable` qui réveille GoRouter quand l'état dont dépend le `redirect`
@@ -118,6 +122,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       GoRoute(
+        path: AppUiRoute.search,
+        builder: (_, state) => _ProtectedContent(
+          child: SearchScreen(
+            conversationId: state.uri.queryParameters['thread'],
+            initialFilter:
+                MessageFilter.values
+                    .where((f) => f.name == state.uri.queryParameters['filter'])
+                    .firstOrNull ??
+                MessageFilter.all,
+          ),
+        ),
+      ),
+      GoRoute(
         path: AppUiRoute.settings,
         builder: (context, state) =>
             const _ProtectedContent(child: SettingsScreen()),
@@ -134,9 +151,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: ConversationDetailScreen(
               conversationId: state.pathParameters['id'] ?? '',
               contactName: extra?['contactName'] as String?,
+              initialMessageId: extra?['messageId'] as String?,
             ),
           );
         },
+      ),
+
+      GoRoute(
+        path: AppUiRoute.forwardMessages,
+        redirect: (_, state) =>
+            state.extra is ForwardMessagesArgs ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: ForwardMessagesScreen(
+            args: state.extra! as ForwardMessagesArgs,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppUiRoute.photoDraft,
+        redirect: (_, state) =>
+            state.extra is List<String> ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: PhotoDraftScreen(paths: state.extra! as List<String>),
+        ),
       ),
 
       // ── Overlay non opaque ──────────────────────────────────────────────
@@ -144,6 +181,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // transition. `opaque: false` est le seul moyen de l'obtenir avec
       // GoRouter ; c'est aussi le pattern à reprendre pour les futurs overlays
       // de la messagerie (galerie de pièces jointes, aperçu de document).
+      GoRoute(
+        path: AppUiRoute.profilePhotoViewer,
+        pageBuilder: (context, state) => buildProfilePhotoViewerPage(
+          state,
+          wrap: (child) => _ProtectedContent(child: child),
+        ),
+      ),
       GoRoute(
         path: AppUiRoute.imageViewer,
         pageBuilder: (context, state) {

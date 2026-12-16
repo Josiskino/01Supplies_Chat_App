@@ -1,8 +1,13 @@
+// fake_async ships with flutter_test; adding it to pubspec would only
+// duplicate that constraint.
+// ignore: depend_on_referenced_packages
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:supplies_chat_app/core/abstract/failure.dart';
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
+import 'package:supplies_chat_app/core/providers/messaging/inbox_snapshot_store.dart';
 import 'package:supplies_chat_app/core/providers/messaging/message_provider.dart';
 import 'package:supplies_chat_app/domain/repository/messaging/message_repository.dart';
 import 'package:supplies_chat_app/core/providers/auth/auth_provider.dart';
@@ -57,6 +62,8 @@ class FakeClient extends ApiClientInterface {
 
 class FakeRepository implements SupportRepository {
   bool failConversations = false;
+  Failure? conversationsFailure;
+  int conversationsCalls = 0;
   List<SupportTicketEntity> tickets = [];
   List<ConversationEntity> conversations = [];
   @override
@@ -64,10 +71,15 @@ class FakeRepository implements SupportRepository {
     FetchQueueParams params,
   ) async => right(tickets);
   @override
-  Future<Either<Failure, List<ConversationEntity>>>
-  fetchConversations() async => failConversations
-      ? left(NetworkFailure('Réessayez.'))
-      : right(conversations);
+  Future<Either<Failure, List<ConversationEntity>>> fetchConversations() async {
+    conversationsCalls++;
+    final failure = conversationsFailure;
+    if (failure != null) return left(failure);
+    return failConversations
+        ? left(NetworkFailure('Réessayez.'))
+        : right(conversations);
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -150,6 +162,17 @@ void main() {
         ];
       final messages = FakeMessages()
         ..messages = [
+          // An earlier admin message is not counted, and the customer
+          // messages after it are still waiting for the team.
+          MessageEntity(
+            id: 'admin-message',
+            conversationId: 'c',
+            senderId: 'another-admin',
+            content: 'Hello',
+            type: MessageType.text,
+            delivery: MessageDelivery.sent,
+            sentAt: DateTime.utc(2026),
+          ),
           for (var i = 0; i < 2; i++)
             MessageEntity(
               id: 'm$i',
@@ -160,15 +183,6 @@ void main() {
               delivery: MessageDelivery.sent,
               sentAt: DateTime.utc(2026),
             ),
-          MessageEntity(
-            id: 'admin-message',
-            conversationId: 'c',
-            senderId: 'another-admin',
-            content: 'Hello',
-            type: MessageType.text,
-            delivery: MessageDelivery.sent,
-            sentAt: DateTime.utc(2026),
-          ),
         ];
       final container = ProviderContainer(
         overrides: [
@@ -558,7 +572,7 @@ void main() {
     expect(direct.isSupport, isFalse);
   });
   test(
-    'partial refresh failure exposes error and retains previous inbox',
+    'a failed background refresh keeps the previous inbox without error',
     () async {
       final repository = FakeRepository()
         ..conversations = [
@@ -578,17 +592,154 @@ void main() {
       final subscription = container.listen(supportQueueProvider, (_, _) {});
       addTearDown(subscription.close);
       await container.read(supportQueueProvider.future);
-      repository.failConversations = true;
-      container.invalidate(supportQueueProvider);
-      await expectLater(
-        container.read(supportQueueProvider.future),
-        throwsA(isA<Exception>()),
+      repository.conversationsFailure = RateLimitFailure(
+        'Trop de tentatives.',
+        retryAfterSeconds: 7,
       );
+      container.invalidate(supportQueueProvider);
+      final kept = await container.read(supportQueueProvider.future);
+      expect(kept.single.conversationId, 'c');
       final state = container.read(supportQueueProvider);
-      expect(state.hasError, true);
+      expect(state.hasError, false);
       expect(state.value?.single.conversationId, 'c');
     },
   );
+  test('a first load that fails still surfaces the error', () async {
+    final repository = FakeRepository()..failConversations = true;
+    final container = ProviderContainer(
+      retry: (_, _) => null,
+      overrides: [supportRepositoryProvider.overrideWith((ref) => repository)],
+    );
+    addTearDown(container.dispose);
+    final subscription = container.listen(supportQueueProvider, (_, _) {});
+    addTearDown(subscription.close);
+    // The provider's own retry policy keeps `.future` pending while it backs
+    // off, so assert on the exposed state instead.
+    for (
+      var i = 0;
+      i < 20 && !container.read(supportQueueProvider).hasError;
+      i++
+    ) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    final state = container.read(supportQueueProvider);
+    expect(state.hasError, true);
+    expect(state.error, isA<SupportQueueUnavailable>());
+    expect(state.hasValue, false);
+  });
+  test(
+    'cold start shows the saved inbox while the API is rate limited',
+    () async {
+      final snapshots = InMemoryInboxSnapshotStore();
+      await snapshots.save('admin', [
+        ConversationListEntry(
+          conversationId: 'saved',
+          title: 'Client',
+          preview: 'Bonjour',
+          date: DateTime.utc(2026, 11, 13),
+          isSupport: true,
+        ),
+      ]);
+      final repository = FakeRepository()
+        ..conversationsFailure = RateLimitFailure(
+          'Trop de tentatives.',
+          retryAfterSeconds: 200,
+        );
+      final container = ProviderContainer(
+        overrides: [
+          supportRepositoryProvider.overrideWith((ref) => repository),
+          inboxSnapshotStoreProvider.overrideWithValue(snapshots),
+        ],
+      );
+      addTearDown(container.dispose);
+      container
+          .read(currentUserProvider.notifier)
+          .set(
+            const UserEntity(
+              id: 'admin',
+              email: '',
+              firstName: '',
+              lastName: '',
+              role: null,
+            ),
+          );
+      final subscription = container.listen(supportQueueProvider, (_, _) {});
+      addTearDown(subscription.close);
+      final entries = await container.read(supportQueueProvider.future);
+      expect(entries.single.conversationId, 'saved');
+      final state = container.read(supportQueueProvider);
+      expect(state.hasError, false);
+    },
+  );
+  test('inbox snapshot round-trips through its JSON form', () async {
+    final entry = ConversationListEntry(
+      conversationId: 'c1',
+      title: 'Jean',
+      preview: 'Merci',
+      date: DateTime.utc(2026, 11, 14, 8),
+      peerRole: UserRole.client,
+      peerId: 'u1',
+      unreadCount: 2,
+      ticketId: 't1',
+      assigneeId: 'a1',
+      assigneeName: 'Agent',
+      isUnclaimed: true,
+      isSupport: true,
+    );
+    final json = PreferencesInboxSnapshotStore.encode(entry);
+    expect(json['peerRole'], 'client');
+    expect(json['unread'], 2);
+    expect(json['support'], true);
+  });
+  test('rate-limited queue retries exactly after the server retryAfter', () {
+    final error = SupportQueueUnavailable(
+      'Conversations indisponibles.',
+      RateLimitFailure('Trop de tentatives.', retryAfterSeconds: 229),
+    );
+    expect(supportQueueRetry(0, error), const Duration(seconds: 229));
+    expect(supportQueueRetry(5, error), const Duration(seconds: 229));
+  });
+  test('other queue failures back off up to 30 s and stop on auth', () {
+    final network = SupportQueueUnavailable('x', NetworkFailure('offline'));
+    expect(supportQueueRetry(0, network), const Duration(milliseconds: 500));
+    expect(supportQueueRetry(7, network), const Duration(seconds: 30));
+    expect(supportQueueRetry(8, network), isNull);
+    final auth = SupportQueueUnavailable('x', AuthFailure('expired'));
+    expect(supportQueueRetry(0, auth), isNull);
+  });
+  test('a burst of refresh requests triggers a single fetch', () {
+    fakeAsync((async) {
+      final repository = FakeRepository()
+        ..conversations = [
+          ConversationEntity(
+            id: 'c',
+            updatedAt: DateTime.utc(2026),
+            lastMessage: 'Hello',
+          ),
+        ];
+      final container = ProviderContainer(
+        retry: (_, _) => null,
+        overrides: [
+          supportRepositoryProvider.overrideWith((ref) => repository),
+        ],
+      );
+      final subscription = container.listen(supportQueueProvider, (_, _) {});
+      container.read(supportQueueProvider.future);
+      async.flushMicrotasks();
+      final afterFirstLoad = repository.conversationsCalls;
+      final notifier = container.read(supportQueueProvider.notifier);
+      for (var i = 0; i < 20; i++) {
+        notifier.requestRefresh();
+      }
+      async.elapse(const Duration(milliseconds: 500));
+      expect(repository.conversationsCalls, afterFirstLoad);
+      async.elapse(SupportQueue.minRefreshInterval);
+      async.flushMicrotasks();
+      expect(repository.conversationsCalls, afterFirstLoad + 1);
+      subscription.close();
+      container.dispose();
+    });
+  });
   test('sparse embedded conversation never invents current activity time', () {
     final ticket = SupportTicketModel.fromJson({
       'id': 't',

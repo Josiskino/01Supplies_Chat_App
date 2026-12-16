@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -6,9 +9,12 @@ import 'package:supplies_chat_app/core/abstract/api_client_interface.dart';
 import 'package:supplies_chat_app/core/auth/auth_gate.dart';
 import 'package:supplies_chat_app/core/providers/auth/auth_provider.dart';
 import 'package:supplies_chat_app/core/providers/auth/auth_status_provider.dart';
+import 'package:supplies_chat_app/core/providers/media/media_provider.dart';
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
+import 'package:supplies_chat_app/core/providers/messaging/thread_snapshot_store.dart';
 import 'package:supplies_chat_app/core/providers/realtime/realtime_provider.dart';
 import 'package:supplies_chat_app/core/providers/request/api_provider.dart';
+import 'package:supplies_chat_app/core/services/document_file_service.dart';
 import 'package:supplies_chat_app/core/services/message_events_service.dart';
 import 'package:supplies_chat_app/core/services/pusher_service.dart';
 import 'package:supplies_chat_app/core/utils/api_types.dart';
@@ -39,6 +45,27 @@ class FakeClient implements ApiClientInterface {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class PrefetchedDocuments extends DocumentFileService {
+  PrefetchedDocuments() : super(isDesktop: false);
+
+  final requested = <(String, String?)>[];
+
+  @override
+  Future<File> obtain({
+    required String source,
+    required String fileName,
+    String? mediaId,
+    int? expectedSize,
+    Future<String?> Function()? renewUrl,
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+    String? playbackScope,
+  }) async {
+    requested.add((source, playbackScope));
+    return File(fileName);
+  }
 }
 
 class Session extends AuthStatusNotifier {
@@ -82,8 +109,14 @@ class FakePusher extends PusherService {
     sync: true,
   );
   int connections = 0;
+  int probes = 0;
   @override
   Stream<RealtimeConnectionState> get connectionStates => states.stream;
+  @override
+  void ensureAlive({Duration probeTimeout = const Duration(seconds: 5)}) {
+    probes++;
+  }
+
   @override
   Future<void> connect({
     required String apiKey,
@@ -151,7 +184,11 @@ void main() {
   late FakePusher pusher;
   late FakeClient client;
   late MessageEventsService service;
-  Future<void> setup({Duration queueRefreshInterval = Duration.zero}) async {
+  Future<void> setup({
+    Duration queueRefreshInterval = Duration.zero,
+    ThreadSnapshotStore? snapshots,
+    DocumentFileService? documents,
+  }) async {
     Queue.loads = 0;
     dotenv.loadFromString(envString: 'PUSHER_APP_KEY=test');
     pusher = FakePusher();
@@ -161,6 +198,10 @@ void main() {
         authStatusProvider.overrideWith(Session.new),
         apiClientProvider.overrideWithValue(client),
         supportQueueProvider.overrideWith(Queue.new),
+        if (snapshots != null)
+          threadSnapshotStoreProvider.overrideWithValue(snapshots),
+        if (documents != null)
+          documentFileServiceProvider.overrideWithValue(documents),
         messageEventsProvider.overrideWith(
           (ref) => MessageEventsService(
             ref,
@@ -356,5 +397,152 @@ void main() {
     // pump() only flushes microtasks. Explicit zero duration advances fake
     // time too, executing Riverpod's Timer.run auto-disposal task.
     await tester.pump(Duration.zero);
+  });
+
+  group('iOS realtime catch-up', () {
+    Future<List<String>> threadRefreshes(void Function() act) async {
+      final ids = <String>[];
+      final sub = service.threadChanges.listen(ids.add);
+      act();
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.value();
+      }
+      await sub.cancel();
+      return ids;
+    }
+
+    test('resume probes the socket and refetches bound threads', () async {
+      await setup();
+      final ids = await threadRefreshes(
+        () => service.didChangeAppLifecycleState(AppLifecycleState.resumed),
+      );
+      expect(pusher.probes, 1);
+      expect(ids, ['c']);
+    });
+
+    test(
+      'complete events for closed threads are persisted without a history request',
+      () async {
+        final root = await Directory.systemTemp.createTemp(
+          'thread_events_test',
+        );
+        addTearDown(() => root.delete(recursive: true));
+        final snapshots = ThreadSnapshotStore(root: () async => root);
+        final documents = PrefetchedDocuments();
+        await setup(snapshots: snapshots, documents: documents);
+        final ids = await threadRefreshes(
+          () => pusher.emit('private-conversation-c', 'message.new', {
+            'messageId': 'm-live',
+            'senderId': 'client',
+            'content': 'Clip',
+            'type': 'file',
+            'createdAt': DateTime.now().toUtc().toIso8601String(),
+            'attachmentMedia': [
+              {
+                'id': 'clip',
+                'url': 'https://cdn.test/clip.mp4',
+                'size': 2000,
+                'mimeType': 'video/mp4',
+              },
+            ],
+          }),
+        );
+        expect(ids, isEmpty);
+        final cached = await snapshots.load('me', 'c');
+        expect(cached?.messages.single.id, 'm-live');
+        expect(cached?.validatedAt, isNull);
+        expect(documents.requested, [
+          (
+            'https://cdn.test/clip.mp4',
+            ThreadSnapshotStore.playbackScope('me', 'c'),
+          ),
+        ]);
+      },
+    );
+
+    test(
+      'only a resubscription after a reconnect refetches the thread',
+      () async {
+        await setup();
+        const channel = 'private-conversation-c';
+        const succeeded = 'pusher_internal:subscription_succeeded';
+        final first = await threadRefreshes(
+          () => pusher.emit(channel, succeeded, {}),
+        );
+        expect(first, isEmpty);
+        final again = await threadRefreshes(
+          () => pusher.emit(channel, succeeded, {}),
+        );
+        expect(again, ['c']);
+      },
+    );
+
+    test('a foreground push the socket missed refetches the thread', () async {
+      await setup();
+      final ids = await threadRefreshes(
+        () => service.handleNotification({
+          'type': 'message.new',
+          'conversationId': 'c',
+          'messageId': 'm-missed',
+          'senderId': 'client',
+        }, viaPush: true),
+      );
+      expect(ids, ['c']);
+      expect(pusher.probes, 1);
+    });
+
+    test('a push for the visible thread still refetches it', () async {
+      await setup();
+      container.read(visibleConversationProvider.notifier).set('c');
+      final received = <IncomingMessage>[];
+      final banners = service.incomingMessages.listen(received.add);
+      final ids = await threadRefreshes(
+        () => service.handleNotification({
+          'type': 'message.new',
+          'conversationId': 'c',
+          'messageId': 'm-visible',
+          'senderId': 'client',
+        }, viaPush: true),
+      );
+      expect(ids, ['c']);
+      expect(received, isEmpty);
+      await banners.cancel();
+    });
+
+    test('a push already delivered by the socket fetches nothing', () async {
+      await setup();
+      pusher.emit('private-conversation-c', 'message.new', {
+        'messageId': 'm-live',
+        'senderId': 'client',
+      });
+      await Future<void>.value();
+      final ids = await threadRefreshes(
+        () => service.handleNotification({
+          'type': 'message.new',
+          'conversationId': 'c',
+          'messageId': 'm-live',
+          'senderId': 'client',
+        }, viaPush: true),
+      );
+      expect(ids, isEmpty);
+      expect(pusher.probes, 0);
+    });
+
+    test('an account notification seen on the socket does not probe', () async {
+      await setup();
+      final ids = await threadRefreshes(
+        () => pusher.emit('private-user-me', 'notification', {
+          'data': {
+            'type': 'message.new',
+            'conversationId': 'unclaimed',
+            'messageId': 'm-observer',
+            'senderId': 'client',
+            'visibility': 'observer',
+          },
+        }),
+      );
+      expect(ids, ['unclaimed']);
+      expect(pusher.probes, 0);
+    });
   });
 }

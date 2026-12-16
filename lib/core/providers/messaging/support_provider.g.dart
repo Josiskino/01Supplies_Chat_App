@@ -296,35 +296,16 @@ final class JoinTicketUseCaseProvider
 
 String _$joinTicketUseCaseHash() => r'57ecd83f79c198e26cc06c497a379a877666880c';
 
-/// La file d'attente commune, telle que l'onglet Conversations l'affiche.
-///
-/// Tous les admins voient la même liste : un client écrit, son ticket y paraît,
-/// et le premier qui répond s'en saisit. C'est pourquoi elle vient de
-/// `/messaging/support` et non de `/support/me`, qui ne rend que les tickets
-/// créés par le compte authentifié (la vue client).
-
 @ProviderFor(SupportQueue)
 final supportQueueProvider = SupportQueueProvider._();
 
-/// La file d'attente commune, telle que l'onglet Conversations l'affiche.
-///
-/// Tous les admins voient la même liste : un client écrit, son ticket y paraît,
-/// et le premier qui répond s'en saisit. C'est pourquoi elle vient de
-/// `/messaging/support` et non de `/support/me`, qui ne rend que les tickets
-/// créés par le compte authentifié (la vue client).
 final class SupportQueueProvider
     extends $AsyncNotifierProvider<SupportQueue, List<ConversationListEntry>> {
-  /// La file d'attente commune, telle que l'onglet Conversations l'affiche.
-  ///
-  /// Tous les admins voient la même liste : un client écrit, son ticket y paraît,
-  /// et le premier qui répond s'en saisit. C'est pourquoi elle vient de
-  /// `/messaging/support` et non de `/support/me`, qui ne rend que les tickets
-  /// créés par le compte authentifié (la vue client).
   SupportQueueProvider._()
     : super(
         from: null,
         argument: null,
-        retry: null,
+        retry: supportQueueRetry,
         name: r'supportQueueProvider',
         isAutoDispose: true,
         dependencies: null,
@@ -339,14 +320,7 @@ final class SupportQueueProvider
   SupportQueue create() => SupportQueue();
 }
 
-String _$supportQueueHash() => r'768ca73cd747eaaccc1dd04ad4c6261a58150886';
-
-/// La file d'attente commune, telle que l'onglet Conversations l'affiche.
-///
-/// Tous les admins voient la même liste : un client écrit, son ticket y paraît,
-/// et le premier qui répond s'en saisit. C'est pourquoi elle vient de
-/// `/messaging/support` et non de `/support/me`, qui ne rend que les tickets
-/// créés par le compte authentifié (la vue client).
+String _$supportQueueHash() => r'e9e7a848d74124c0467adf9bffca4d4dd3dd3ccc';
 
 abstract class _$SupportQueue
     extends $AsyncNotifier<List<ConversationListEntry>> {
