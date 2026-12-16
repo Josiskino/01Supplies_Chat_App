@@ -2,18 +2,20 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/l10n/generated/app_localizations.dart';
+import '../../../../core/utils/chat_link.dart';
 import '../../../../core/utils/chat_location_message.dart';
 import '../../../widgets/chat/chat_location_widgets.dart';
 import '../../../desktop/widgets/presence_avatar.dart';
 import '../../../widgets/profile_photo/tappable_avatar.dart';
 import '../../../shared/models/conversation_view_data.dart';
+import 'chat_link_preview.dart';
 import 'document_tile.dart';
 import 'photo_stack.dart';
+import 'sticky_date_list.dart';
 import 'voice_note_bubble.dart';
 
 /// Bulle de message, présentation mobile.
@@ -34,6 +36,9 @@ class ChatBubble extends StatelessWidget {
     required this.isFirstOfGroup,
     required this.isLastOfGroup,
     this.showStatus = false,
+    this.isPreview = false,
+    this.starred = false,
+    this.forwarded = false,
     this.showAuthorAlways = false,
     this.refreshVoiceSource,
     this.resolveVoiceSource,
@@ -60,6 +65,11 @@ class ChatBubble extends StatelessWidget {
   /// Réservé au **dernier** message émis du fil : iOS n'en montre qu'un, et le
   /// répéter transformerait la colonne de droite en litanie de « Distribué ».
   final bool showStatus;
+  final bool starred;
+  final bool forwarded;
+
+  /// Le menu contextuel montre une copie non interactive du message.
+  final bool isPreview;
   final bool showAuthorAlways;
   final Future<String?> Function()? refreshVoiceSource;
   final Future<String?> Function(String source)? resolveVoiceSource;
@@ -90,8 +100,7 @@ class ChatBubble extends StatelessWidget {
   /// unique.
   final bool avatarTappable;
 
-  /// Débordement de la pastille de réaction sous la bulle.
-  static const double _reactionOverhang = 12;
+  static const double _reactionOverlap = 3;
 
   static const double _avatarSize = 28;
 
@@ -114,7 +123,13 @@ class ChatBubble extends StatelessWidget {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final isOutgoing = message.isOutgoing;
+    final status = message.isMine && !isPreview ? message.status : null;
     final location = message.location;
+    final links = location == null && !message.isVoice && !message.isTyping
+        ? ChatLink.extract(message.text).toList(growable: false)
+        : const <ChatLink>[];
+    final previewUri = isPreview ? null : links.firstOrNull?.uri;
+    final hasLink = previewUri != null;
 
     // Un message qui n'est **que** des photos n'a pas de bulle : le fond coloré
     // s'y réduirait à un liseré autour de l'aperçu.
@@ -132,6 +147,16 @@ class ChatBubble extends StatelessWidget {
     final foreground = isOutgoing
         ? theme.colorScheme.onPrimary
         : theme.colorScheme.onSurface;
+
+    // Use a soft periwinkle on violet and ink blue on the lighter dark-mode bubble.
+    final linkColor = isOutgoing
+        ? (isDark ? const Color(0xFF1C2050) : const Color(0xFFDCE5FF))
+        : (isDark ? const Color(0xFFA9BFE4) : const Color(0xFF375C98));
+
+    // The lighter violet in dark mode needs a deeper shade of orange.
+    final disclosureColor = isOutgoing
+        ? (isDark ? const Color(0xFF3D210E) : const Color(0xFFFFD3B5))
+        : Color.lerp(theme.colorScheme.secondary, foreground, 0.43)!;
 
     // Le coin resserré marque la direction du message, et seulement sur la
     // dernière bulle : c'est ce qui soude visuellement une série.
@@ -156,6 +181,40 @@ class ChatBubble extends StatelessWidget {
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         children: [
+          if (starred || forwarded)
+            Padding(
+              padding: EdgeInsets.only(
+                left: isOutgoing ? 0 : _avatarGutter + DesignTokens.spaceM,
+                bottom: 2,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (starred)
+                    Icon(
+                      Icons.star_rounded,
+                      size: 15,
+                      color: theme.colorScheme.secondary,
+                      semanticLabel: AppLocalizations.of(
+                        context,
+                      )?.threadToolsFavorites,
+                    ),
+                  if (forwarded) ...[
+                    Icon(
+                      Icons.shortcut,
+                      size: 15,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    Text(
+                      AppLocalizations.of(context)?.threadToolsForwarded ?? '',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           if (message.senderName != null &&
               (showAuthorAlways || (!isOutgoing && isFirstOfGroup)))
             Padding(
@@ -172,220 +231,227 @@ class ChatBubble extends StatelessWidget {
                     ),
               ),
             ),
-          Stack(
-            clipBehavior: Clip.none,
-            alignment: isOutgoing
-                ? Alignment.bottomRight
-                : Alignment.bottomLeft,
+          Row(
+            mainAxisAlignment: isOutgoing
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Padding(
-                // Place réservée sous la bulle pour la moitié basse de la
-                // pastille : sans elle, `Clip.none` la ferait bien déborder,
-                // mais elle chevaucherait le message suivant.
-                padding: EdgeInsets.only(
-                  bottom: message.reaction != null ? _reactionOverhang : 0,
+              if (!isOutgoing)
+                SizedBox(
+                  width: _avatarGutter,
+                  // La gouttière est réservée même sans avatar : sans elle, les
+                  // bulles d'une même série ne seraient pas alignées.
+                  child: isLastOfGroup
+                      ? TappableAvatar(
+                          photoUrl: message.avatarUrl,
+                          name: message.senderName ?? contactName,
+                          roleLabel: _roleLabel(context),
+                          // One Hero per message: an author appears
+                          // many times in the thread.
+                          heroTag: 'profile-photo:message:${message.id}',
+                          alignment: Alignment.bottomLeft,
+                          enabled: avatarTappable,
+                          child: PresenceAvatar(
+                            name: message.senderName ?? contactName,
+                            avatarUrl: message.avatarUrl,
+                            size: _avatarSize,
+                          ),
+                        )
+                      : null,
                 ),
-                child: Row(
-                  mainAxisAlignment: isOutgoing
-                      ? MainAxisAlignment.end
-                      : MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (!isOutgoing)
-                      SizedBox(
-                        width: _avatarGutter,
-                        // La gouttière est réservée même sans avatar : sans elle, les
-                        // bulles d'une même série ne seraient pas alignées.
-                        child: isLastOfGroup
-                            ? TappableAvatar(
-                                photoUrl: message.avatarUrl,
-                                name: message.senderName ?? contactName,
-                                roleLabel: _roleLabel(context),
-                                // One Hero per message: an author appears
-                                // many times in the thread.
-                                heroTag: 'profile-photo:message:${message.id}',
-                                alignment: Alignment.bottomLeft,
-                                enabled: avatarTappable,
-                                child: PresenceAvatar(
-                                  name: message.senderName ?? contactName,
-                                  avatarUrl: message.avatarUrl,
-                                  size: _avatarSize,
-                                ),
-                              )
-                            : null,
-                      ),
-                    Flexible(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          // Une bulle qui traverse tout l'écran empêche de distinguer
-                          // l'émetteur d'un coup d'œil.
-                          maxWidth: MediaQuery.sizeOf(context).width * 0.72,
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    // Une bulle qui traverse tout l'écran empêche de distinguer
+                    // l'émetteur d'un coup d'œil.
+                    maxWidth: (MediaQuery.sizeOf(context).width * 0.72).clamp(
+                      0.0,
+                      hasLink && !GoogleMapsLink.matches(previewUri)
+                          ? 360.0
+                          : double.infinity,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: isOutgoing
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Les photos sont posées **hors** de la bulle, comme
+                      // dans Messages : un lot d'images enfermé dans un
+                      // fond coloré paraîtrait encadré, et le fond
+                      // n'apporte rien à un contenu qui porte déjà le sien.
+                      if (message.hasAttachments)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            bottom: hasBubble ? DesignTokens.spaceS : 0,
+                          ),
+                          child: PhotoStack(
+                            images: message.attachments,
+                            // Le voile de chargement vit sur la pile
+                            // elle-même, pas sur le composer.
+                            isUploading:
+                                message.status == MessageStatus.sending,
+                            // Sans bulle, l'heure n'a aucune ligne où se
+                            // glisser : la pile la pose sur la photo, à la
+                            // place que sa géométrie lui laisse.
+                            timeLabel: hasBubble ? null : message.timeLabel,
+                            timeTrailing: status == null
+                                ? null
+                                : _Receipt(
+                                    status: status,
+                                    foreground: Colors.white,
+                                  ),
+                            onTap: () =>
+                                onOpenGallery?.call(message.attachments),
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: isOutgoing
-                              ? CrossAxisAlignment.end
-                              : CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Les photos sont posées **hors** de la bulle, comme
-                            // dans Messages : un lot d'images enfermé dans un
-                            // fond coloré paraîtrait encadré, et le fond
-                            // n'apporte rien à un contenu qui porte déjà le sien.
-                            if (message.hasAttachments)
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  bottom: hasBubble ? DesignTokens.spaceS : 0,
+                      if (hasBubble)
+                        Container(
+                          padding: hasLink
+                              ? const EdgeInsets.fromLTRB(3, 3, 3, 7)
+                              : location != null
+                              ? const EdgeInsets.fromLTRB(4, 4, 4, 6)
+                              : EdgeInsets.symmetric(
+                                  horizontal: DesignTokens.spaceM + 2,
+                                  vertical: message.isVoice
+                                      ? 6
+                                      : DesignTokens.spaceS + 2,
                                 ),
-                                child: PhotoStack(
-                                  images: message.attachments,
-                                  // Le voile de chargement vit sur la pile
-                                  // elle-même, pas sur le composer.
+                          decoration: BoxDecoration(
+                            color: background,
+                            borderRadius: radius,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (message.replyTo != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    bottom: DesignTokens.spaceS,
+                                  ),
+                                  child: _QuotedMessage(
+                                    reply: message.replyTo!,
+                                    foreground: foreground,
+                                    isMine: isOutgoing,
+                                    onTap: onTapQuote,
+                                  ),
+                                ),
+                              for (final document in message.documents)
+                                DocumentTile(
+                                  document: document,
+                                  foreground: foreground,
                                   isUploading:
                                       message.status == MessageStatus.sending,
-                                  // Sans bulle, l'heure n'a aucune ligne où se
-                                  // glisser : la pile la pose sur la photo, à la
-                                  // place que sa géométrie lui laisse.
-                                  timeLabel: hasBubble
+                                  uploadProgress: uploadProgress,
+                                  onOpen: onOpenDocument,
+                                  onSave: onSaveDocument,
+                                ),
+                              if (message.isTyping)
+                                const TypingDots()
+                              else if (location != null)
+                                ChatLocationCard(
+                                  location: location,
+                                  title:
+                                      AppLocalizations.of(
+                                        context,
+                                      )?.chatLocationTitle ??
+                                      ChatLocation.label,
+                                  textColor: foreground,
+                                  metaColor: foreground.withValues(alpha: 0.6),
+                                  meta: message.timeLabel.isEmpty
                                       ? null
-                                      : message.timeLabel,
-                                  onTap: () =>
-                                      onOpenGallery?.call(message.attachments),
-                                ),
-                              ),
-                            if (hasBubble)
-                              Container(
-                                padding: location != null
-                                    // The map tile nearly fills the bubble,
-                                    // as in WhatsApp.
-                                    ? const EdgeInsets.fromLTRB(4, 4, 4, 6)
-                                    : EdgeInsets.symmetric(
-                                        horizontal: DesignTokens.spaceM + 2,
-                                        vertical: message.isVoice
-                                            ? 6
-                                            : DesignTokens.spaceS + 2,
-                                      ),
-                                decoration: BoxDecoration(
-                                  color: background,
-                                  borderRadius: radius,
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    if (message.replyTo != null)
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: DesignTokens.spaceS,
-                                        ),
-                                        child: _QuotedMessage(
-                                          reply: message.replyTo!,
+                                      : _BubbleTime(
+                                          label: message.timeLabel,
+                                          status: status,
                                           foreground: foreground,
-                                          isMine: isOutgoing,
-                                          onTap: onTapQuote,
                                         ),
-                                      ),
-                                    for (final document in message.documents)
-                                      DocumentTile(
-                                        document: document,
-                                        foreground: foreground,
-                                        isUploading:
-                                            message.status ==
-                                            MessageStatus.sending,
-                                        uploadProgress: uploadProgress,
-                                        onOpen: onOpenDocument,
-                                        onSave: onSaveDocument,
-                                      ),
-                                    if (message.isTyping)
-                                      const TypingDots()
-                                    else if (location != null)
-                                      ChatLocationCard(
-                                        location: location,
-                                        title:
-                                            AppLocalizations.of(
-                                              context,
-                                            )?.chatLocationTitle ??
-                                            ChatLocation.label,
-                                        textColor: foreground,
-                                        metaColor: foreground.withValues(
-                                          alpha: 0.6,
-                                        ),
-                                        meta: message.timeLabel.isEmpty
-                                            ? null
-                                            : _BubbleTime(
-                                                label: message.timeLabel,
-                                                foreground: foreground,
-                                              ),
-                                        width: 232,
-                                        onTap: onOpenLocation == null
-                                            ? null
-                                            : () => onOpenLocation!(location),
-                                        onLongPress: onOpenLocation == null
-                                            ? null
-                                            : () => onOpenLocation!(location),
-                                      )
-                                    else if (message.isVoice)
-                                      VoiceNoteBubble(
-                                        voice: message.voice!,
-                                        refreshSource: refreshVoiceSource,
-                                        resolveSource: resolveVoiceSource,
-                                        foreground: foreground,
-                                        // Sur une bulle émise, l'accent de marque se
-                                        // confondrait avec son fond : la partie lue est donc
-                                        // peinte dans la couleur du texte.
-                                        accent: isOutgoing
-                                            ? foreground
-                                            : theme.colorScheme.primary,
-                                      )
-                                    else if (message.text.isNotEmpty ||
-                                        !message.hasDocuments)
-                                      _TextWithTime(
-                                        text: message.text,
-                                        timeLabel: message.timeLabel,
-                                        foreground: foreground,
-                                      ),
-                                    // Les bulles sans texte portent leur heure en
-                                    // dessous : il n'y a pas de ligne dans laquelle la
-                                    // glisser.
-                                    if ((message.isVoice ||
-                                            (message.hasDocuments &&
-                                                message.text.isEmpty)) &&
-                                        message.timeLabel.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 2),
-                                        child: Align(
-                                          alignment: Alignment.centerRight,
-                                          child: _BubbleTime(
-                                            label: message.timeLabel,
-                                            foreground: foreground,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
+                                  width: 232,
+                                  onTap: onOpenLocation == null
+                                      ? null
+                                      : () => onOpenLocation!(location),
+                                  onLongPress: onOpenLocation == null
+                                      ? null
+                                      : () => onOpenLocation!(location),
+                                )
+                              else if (message.isVoice)
+                                VoiceNoteBubble(
+                                  messageId: message.id,
+                                  voice: message.voice!,
+                                  refreshSource: refreshVoiceSource,
+                                  resolveSource: resolveVoiceSource,
+                                  foreground: foreground,
+                                  // Sur une bulle émise, l'accent de marque se
+                                  // confondrait avec son fond : la partie lue est donc
+                                  // peinte dans la couleur du texte.
+                                  accent: isOutgoing
+                                      ? foreground
+                                      : theme.colorScheme.primary,
+                                )
+                              else if (message.text.isNotEmpty ||
+                                  !message.hasDocuments) ...[
+                                if (hasLink) ChatLinkPreview(uri: previewUri),
+                                Padding(
+                                  padding: hasLink
+                                      ? const EdgeInsets.fromLTRB(7, 5, 7, 0)
+                                      : EdgeInsets.zero,
+                                  child: _TextWithTime(
+                                    status: status,
+                                    key: ValueKey(message.id),
+                                    isPreview: isPreview,
+                                    text: message.text,
+                                    links: links,
+                                    linkColor: linkColor,
+                                    disclosureColor: disclosureColor,
+                                    timeLabel: message.timeLabel,
+                                    foreground: foreground,
+                                  ),
                                 ),
-                              ),
-                          ],
+                              ],
+                              // Les bulles sans texte portent leur heure en
+                              // dessous : il n'y a pas de ligne dans laquelle la
+                              // glisser.
+                              if ((message.isVoice ||
+                                      (message.hasDocuments &&
+                                          message.text.isEmpty)) &&
+                                  message.timeLabel.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Align(
+                                    alignment: Alignment.centerRight,
+                                    child: _BubbleTime(
+                                      label: message.timeLabel,
+                                      status: status,
+                                      foreground: foreground,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (message.reaction != null)
-                Positioned(
-                  bottom: 0,
-                  right: isOutgoing ? DesignTokens.spaceM : null,
-                  left: isOutgoing ? null : _avatarGutter + DesignTokens.spaceM,
-                  child: _ReactionChip(
-                    // La clé porte l'emoji : en changer remonte le widget, et
-                    // l'animation rejoue. Sans elle, remplacer 👍 par ❤️
-                    // échangerait le glyphe sans que rien ne bouge.
-                    key: ValueKey(message.reaction),
-                    emoji: message.reaction!,
-                    isDark: isDark,
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
+          if (message.reaction case final emoji?)
+            Padding(
+              padding: EdgeInsets.only(
+                right: isOutgoing ? DesignTokens.spaceM : 0,
+                left: isOutgoing ? 0 : _avatarGutter + DesignTokens.spaceM,
+              ),
+              child: Transform.translate(
+                offset: const Offset(0, -_reactionOverlap),
+                child: _ReactionChip(
+                  key: ValueKey(emoji),
+                  emoji: emoji,
+                  isDark: isDark,
+                ),
+              ),
+            ),
           if (message.isMine &&
               (showStatus || message.status == MessageStatus.failed))
             Padding(
@@ -695,12 +761,23 @@ class _QuotedMessage extends StatelessWidget {
 /// centrée verticalement à droite, loin de la fin du message.
 class _TextWithTime extends StatefulWidget {
   const _TextWithTime({
+    super.key,
+    required this.isPreview,
     required this.text,
+    required this.links,
+    required this.status,
+    required this.linkColor,
+    required this.disclosureColor,
     required this.timeLabel,
     required this.foreground,
   });
 
+  final bool isPreview;
   final String text;
+  final List<ChatLink> links;
+  final MessageStatus? status;
+  final Color linkColor;
+  final Color disclosureColor;
   final String timeLabel;
   final Color foreground;
 
@@ -709,11 +786,11 @@ class _TextWithTime extends StatefulWidget {
 }
 
 class _TextWithTimeState extends State<_TextWithTime> {
-  static final _webLinks = RegExp(
-    r'''(?:https?://|www\.)[^\s<>"']+''',
-    caseSensitive: false,
-  );
-  static final _endPunctuation = RegExp(r'[.,!?;:\]\)\}]+$');
+  static const _previewLines = 6;
+  bool _expanded = false;
+  double? _lastHeight;
+  bool _anchorTop = false;
+
   final _recognizers = <TapGestureRecognizer>[];
   List<InlineSpan> _spans = const [];
 
@@ -726,7 +803,15 @@ class _TextWithTimeState extends State<_TextWithTime> {
   @override
   void didUpdateWidget(covariant _TextWithTime oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) _parse();
+    if (oldWidget.text != widget.text) {
+      _expanded = false;
+      _lastHeight = null;
+      _anchorTop = false;
+    }
+    if (oldWidget.text != widget.text ||
+        oldWidget.linkColor != widget.linkColor) {
+      _parse();
+    }
   }
 
   @override
@@ -742,56 +827,200 @@ class _TextWithTimeState extends State<_TextWithTime> {
     _recognizers.clear();
   }
 
+  static final _formatting = RegExp(
+    r'(?<![\w*~])([*_~])(?!\s)([^\n*_~]+?)(?<!\s)\1(?!\w)',
+  );
+
   void _parse() {
     _disposeRecognizers();
     final text = widget.text;
     final spans = <InlineSpan>[];
-    var start = 0;
-    for (final match in _webLinks.allMatches(text)) {
-      final label = match[0]!.replaceFirst(_endPunctuation, '');
-      final uri = Uri.tryParse(
-        label.toLowerCase().startsWith('www.') ? 'https://$label' : label,
-      );
-      if (uri == null || uri.host.isEmpty) continue;
-      if (match.start > start) {
-        spans.add(TextSpan(text: text.substring(start, match.start)));
+    void addFormatted(String segment) {
+      var offset = 0;
+      for (final marker in _formatting.allMatches(segment)) {
+        if (marker.start > offset) {
+          spans.add(TextSpan(text: segment.substring(offset, marker.start)));
+        }
+        spans.add(
+          TextSpan(
+            text: marker[2],
+            style: switch (marker[1]) {
+              '*' => const TextStyle(fontWeight: FontWeight.w700),
+              '_' => const TextStyle(fontStyle: FontStyle.italic),
+              _ => const TextStyle(decoration: TextDecoration.lineThrough),
+            },
+          ),
+        );
+        offset = marker.end;
       }
-      final recognizer = TapGestureRecognizer()..onTap = () => _open(uri);
+      if (offset < segment.length) {
+        spans.add(TextSpan(text: segment.substring(offset)));
+      }
+    }
+
+    var start = 0;
+    for (final match in widget.links) {
+      if (match.start > start) {
+        addFormatted(text.substring(start, match.start));
+      }
+      final recognizer = TapGestureRecognizer()
+        ..onTap = () => openChatLink(context, match.uri);
       _recognizers.add(recognizer);
       spans.add(
         TextSpan(
-          text: label,
+          text: match.label,
           recognizer: recognizer,
           mouseCursor: SystemMouseCursors.click,
-          style: const TextStyle(decoration: TextDecoration.underline),
+          style: TextStyle(
+            color: widget.linkColor,
+            decoration: TextDecoration.underline,
+            decorationColor: widget.linkColor,
+            decorationThickness: 1.15,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       );
-      start = match.start + label.length;
+      start = match.start + match.label.length;
     }
-    if (start < text.length) spans.add(TextSpan(text: text.substring(start)));
+    if (start < text.length) addFormatted(text.substring(start));
     _spans = spans;
   }
 
-  Future<void> _open(Uri uri) async {
-    try {
-      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-    } catch (_) {}
-    if (!mounted) return;
-    final l10n = AppLocalizations.of(context);
-    if (l10n == null) return;
-    ScaffoldMessenger.maybeOf(
-      context,
-    )?.showSnackBar(SnackBar(content: Text(l10n.chatLinkOpenFailed)));
+  void _toggle() {
+    // Once the user has scrolled past the opening lines, keep the bottom
+    // of the bubble in view while folding it back up.
+    final viewport = Scrollable.maybeOf(context)?.context.findRenderObject();
+    final box = context.findRenderObject()! as RenderBox;
+    _anchorTop =
+        !_expanded ||
+        box.localToGlobal(Offset.zero, ancestor: viewport).dy >= 0;
+    setState(() => _expanded = !_expanded);
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final style = Theme.of(context).textTheme.bodyMedium!
+        .merge(AppleType.body)
+        .copyWith(color: widget.foreground);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Mesurer le texte avec ses liens, sans compter la place de l'heure.
+        final painter = TextPainter(
+          text: TextSpan(style: style, children: _spans),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+          locale: Localizations.maybeLocaleOf(context),
+          maxLines: _previewLines,
+        )..layout(maxWidth: constraints.maxWidth);
+        final overflows = painter.didExceedMaxLines;
+        final collapsedHeight = painter.height;
+        if (overflows && _expanded) {
+          painter
+            ..maxLines = null
+            ..layout(maxWidth: constraints.maxWidth);
+        }
+        final targetHeight = painter.height;
+        painter.dispose();
+        return overflows
+            ? _longMessage(context, style, collapsedHeight, targetHeight)
+            : _inlineText(context, style);
+      },
+    );
+  }
+
+  Widget _longMessage(
+    BuildContext context,
+    TextStyle style,
+    double collapsedHeight,
+    double targetHeight,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final expanded = _expanded && !widget.isPreview;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TweenAnimationBuilder<double>(
+          key: ValueKey(widget.text),
+          tween: Tween(end: targetHeight),
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : DesignTokens.durationNormal,
+          curve: DesignTokens.curveDefault,
+          child: Text.rich(TextSpan(children: _spans), style: style),
+          builder: (context, height, child) {
+            final previous = _lastHeight;
+            _lastHeight = height;
+            if (_anchorTop && previous != null && height != previous) {
+              StickyDateList.anchorResize(context, height - previous);
+            }
+            if (height == targetHeight) _anchorTop = false;
+            if (!expanded && height <= collapsedHeight) {
+              return Text.rich(
+                TextSpan(children: _spans),
+                style: style,
+                maxLines: _previewLines,
+                overflow: TextOverflow.ellipsis,
+              );
+            }
+            // Keep all lines laid out while closing so they disappear
+            // progressively at the moving edge, including during a reversal.
+            return ClipRect(
+              child: SizedBox(
+                height: height,
+                child: OverflowBox(
+                  alignment: Alignment.topLeft,
+                  minHeight: 0,
+                  maxHeight: double.infinity,
+                  child: child,
+                ),
+              ),
+            );
+          },
+        ),
+        Wrap(
+          alignment: widget.isPreview
+              ? WrapAlignment.end
+              : WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: DesignTokens.spaceS,
+          children: [
+            if (!widget.isPreview)
+              Semantics(
+                expanded: expanded,
+                child: TextButton(
+                  onPressed: _toggle,
+                  style: TextButton.styleFrom(
+                    foregroundColor: widget.disclosureColor,
+                    textStyle: Theme.of(context).textTheme.labelLarge
+                        ?.merge(AppleType.subheadline)
+                        .copyWith(fontWeight: FontWeight.w500),
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(0, DesignTokens.heightButtonSmall),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: Text(
+                    expanded
+                        ? l10n?.chatShowLess ?? 'Voir moins'
+                        : l10n?.chatShowMore ?? 'Voir plus',
+                  ),
+                ),
+              ),
+            if (widget.timeLabel.isNotEmpty)
+              _BubbleTime(
+                label: widget.timeLabel,
+                status: widget.status,
+                foreground: widget.foreground,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _inlineText(BuildContext context, TextStyle style) {
     final timeLabel = widget.timeLabel;
     final foreground = widget.foreground;
-    final style = theme.textTheme.bodyMedium
-        ?.merge(AppleType.body)
-        .copyWith(color: foreground);
     if (timeLabel.isEmpty) {
       return Text.rich(TextSpan(children: _spans), style: style);
     }
@@ -815,7 +1044,11 @@ class _TextWithTimeState extends State<_TextWithTime> {
         Positioned(
           right: 0,
           bottom: 0,
-          child: _BubbleTime(label: timeLabel, foreground: foreground),
+          child: _BubbleTime(
+            label: timeLabel,
+            foreground: foreground,
+            status: widget.status,
+          ),
         ),
       ],
     );
@@ -829,27 +1062,73 @@ class _TextWithTimeState extends State<_TextWithTime> {
         style: AppleType.caption2.copyWith(fontWeight: FontWeight.w400),
       ),
       textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
     )..layout();
     // Quelques points de marge : collée au dernier mot, l'heure se lirait comme
     // la suite du message.
-    return painter.width + 10;
+    final width = painter.width + 10 + (widget.status == null ? 0 : 20);
+    painter.dispose();
+    return width;
   }
 }
 
 /// Horodatage discret, dans la bulle.
 class _BubbleTime extends StatelessWidget {
-  const _BubbleTime({required this.label, required this.foreground});
+  const _BubbleTime({
+    required this.label,
+    required this.foreground,
+    this.status,
+  });
+  final MessageStatus? status;
 
   final String label;
   final Color foreground;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: Theme.of(context).textTheme.labelSmall
-          ?.merge(AppleType.caption2)
-          .copyWith(color: foreground.withValues(alpha: 0.6)),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: Theme.of(context).textTheme.labelSmall
+              ?.merge(AppleType.caption2)
+              .copyWith(color: foreground.withValues(alpha: 0.72)),
+        ),
+        if (status case final value?)
+          _Receipt(status: value, foreground: foreground),
+      ],
+    );
+  }
+}
+
+class _Receipt extends StatelessWidget {
+  const _Receipt({required this.status, required this.foreground});
+  final MessageStatus status;
+  final Color foreground;
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final (icon, label) = switch (status) {
+      MessageStatus.sent => (Icons.done, l10n?.threadToolsSent),
+      MessageStatus.delivered => (Icons.done_all, l10n?.threadToolsDelivered),
+      MessageStatus.read => (Icons.done_all, l10n?.threadToolsRead),
+      MessageStatus.sending => (Icons.access_time, null),
+      MessageStatus.failed => (Icons.error_outline, null),
+    };
+    final readColor = foreground.computeLuminance() > 0.5
+        ? const Color(0xFF9DEAFF)
+        : const Color(0xFF003F72);
+    return Padding(
+      padding: const EdgeInsets.only(left: 3),
+      child: Icon(
+        icon,
+        size: 16,
+        semanticLabel: label,
+        color: status == MessageStatus.read
+            ? readColor
+            : foreground.withValues(alpha: 0.76),
+      ),
     );
   }
 }

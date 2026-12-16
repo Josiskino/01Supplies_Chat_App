@@ -333,17 +333,19 @@ class Thread extends _$Thread {
   ) {
     final byId = {
       for (final message in current)
-        if (!_deleted.contains(message.id)) message.id: message,
+        message.id: _deleted.contains(message.id) && !message.isDeleted
+            ? message.asDeleted()
+            : message,
     };
     for (final message in incoming) {
-      if (_deleted.contains(message.id)) {
-        continue;
-      }
       final old = byId[message.id];
-      byId[message.id] =
-          old != null && old.delivery.index > message.delivery.index
-          ? message.copyWith(delivery: old.delivery)
+      final updated = _deleted.contains(message.id) || old?.isDeleted == true
+          ? (message.isDeleted ? message : message.asDeleted())
           : message;
+      byId[message.id] =
+          old != null && old.delivery.index > updated.delivery.index
+          ? updated.copyWith(delivery: old.delivery)
+          : updated;
     }
     final merged = byId.values.toList()
       ..sort(ThreadSnapshotStore.compareMessages);
@@ -381,6 +383,9 @@ class Thread extends _$Thread {
     return claimed && _current(owner, generation);
   }
 
+  String? _lastConfirmedMessageId;
+  String? get lastConfirmedMessageId => _lastConfirmedMessageId;
+
   Future<bool> send(
     String content, {
     String? replyTo,
@@ -393,6 +398,7 @@ class Thread extends _$Thread {
     final owner = _owner;
     final generation = _generation;
     final lease = ref.keepAlive();
+    _lastConfirmedMessageId = null;
     _sending = true;
     try {
       if (!await _ensureParticipation(owner, generation)) return false;
@@ -437,6 +443,7 @@ class Thread extends _$Thread {
       return false;
     }
     final message = result.getRight().toNullable()!;
+    _lastConfirmedMessageId = message.id;
     _publish(_merge(_messages, [message]));
     ref.read(supportQueueProvider.notifier).recordActivity(message);
     requestSupportQueueRefresh(ref);

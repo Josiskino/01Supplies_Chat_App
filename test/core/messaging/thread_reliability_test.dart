@@ -307,7 +307,7 @@ void main() {
     },
   );
   test(
-    'successful deletion cannot be resurrected by a stale snapshot',
+    'a stale refresh keeps the deletion marker and cannot restore its content',
     () async {
       final thread = await setup(support: false);
       messages.messages = [message('old')];
@@ -316,7 +316,9 @@ void main() {
       await thread.refresh();
       final state =
           container.read(threadProvider('c1')).requireValue as ThreadMessages;
-      expect(state.messages.where((m) => m.id == 'old'), isEmpty);
+      final deleted = state.messages.singleWhere((m) => m.id == 'old');
+      expect(deleted.isDeleted, isTrue);
+      expect(deleted.content, isEmpty);
     },
   );
   test(

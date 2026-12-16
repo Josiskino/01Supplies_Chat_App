@@ -281,7 +281,7 @@ final class ThreadProvider extends $AsyncNotifierProvider<Thread, ThreadState> {
   }
 }
 
-String _$threadHash() => r'ffacf452f1eab53962d8dda295ba24b0fe098b3b';
+String _$threadHash() => r'8da7e559c3c57ffe0292b86c4c7efedd06162c1f';
 
 final class ThreadFamily extends $Family
     with

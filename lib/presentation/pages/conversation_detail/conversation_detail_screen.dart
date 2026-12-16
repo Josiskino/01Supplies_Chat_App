@@ -38,8 +38,10 @@ import '../../../core/utils/chat_date_formatter.dart';
 import '../../desktop/widgets/presence_avatar.dart';
 import '../../widgets/profile_photo/tappable_avatar.dart';
 import '../../widgets/inbox/conversation_title.dart';
+import '../../widgets/section_app_bar_title.dart';
 import '../../shared/fixtures/conversation_fixtures.dart';
 import '../../shared/models/conversation_view_data.dart';
+import 'forward_messages_screen.dart';
 import 'thread_header_name.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/conversation_online_status.dart';
@@ -50,6 +52,19 @@ import 'widgets/message_composer.dart';
 import 'widgets/sticky_date_list.dart';
 import 'widgets/swipe_to_reply.dart';
 import 'widgets/voice_recorder_bar.dart';
+import 'widgets/voice_capture_gesture.dart';
+import 'widgets/voice_playback_host.dart';
+import '../search/search_screen.dart';
+import '../../../core/providers/messaging/thread_marks_provider.dart';
+import '../../../core/providers/messaging/inbox_tools_provider.dart';
+import '../../../core/services/live_position_session.dart';
+import '../../../domain/entity/messaging/conversation_list_entry.dart';
+import 'widgets/private_note_sheet.dart';
+import 'widgets/thread_reminder.dart';
+import 'widgets/support_ticket_sheet.dart';
+import 'widgets/thread_options_sheet.dart';
+
+part 'thread_navigation.dart';
 
 /// Fil de discussion, présentation mobile.
 ///
@@ -61,6 +76,7 @@ class ConversationDetailScreen extends ConsumerStatefulWidget {
     super.key,
     required this.conversationId,
     this.contactName,
+    this.initialMessageId,
     this.embedded = false,
     this.onBack,
   });
@@ -72,6 +88,7 @@ class ConversationDetailScreen extends ConsumerStatefulWidget {
   /// Passé par la liste pour afficher le bon nom dès le premier frame, sans
   /// attendre une résolution asynchrone.
   final String? contactName;
+  final String? initialMessageId;
 
   @override
   ConsumerState<ConversationDetailScreen> createState() =>
@@ -87,7 +104,8 @@ const Object _unset = Object();
 
 class _ConversationDetailScreenState
     extends ConsumerState<ConversationDetailScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, _ThreadNavigation {
+  final _voiceGesture = VoiceCaptureGesture();
   late final MessageEventsService _events;
   late final VisibleConversation _visibleConversation;
 
@@ -113,12 +131,13 @@ class _ConversationDetailScreenState
       _visibleConversation.set(null);
     } catch (_) {}
     WidgetsBinding.instance.removeObserver(this);
-    _scroll.dispose();
+    _stopLive(notify: false);
+    _disposeNavigation();
+    _voiceGesture.dispose();
     _editController.dispose();
     super.dispose();
   }
 
-  final ScrollController _scroll = ScrollController();
   bool _readScheduled = false;
   final _refreshGate = RefreshGate();
 
@@ -142,6 +161,11 @@ class _ConversationDetailScreenState
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _stopLive();
+    }
     if (state == AppLifecycleState.resumed) _scheduleRead();
   }
 
@@ -155,10 +179,16 @@ class _ConversationDetailScreenState
           WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
         return;
       }
+      if (!_initialPositionSet ||
+          _seeking ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
       if (_scroll.hasClients &&
           _scroll.position.pixels - _scroll.position.minScrollExtent > 80) {
         return;
       }
+      _reachedLatest = true;
       unawaited(
         ref.read(threadProvider(widget.conversationId).notifier).markRead(),
       );
@@ -171,17 +201,8 @@ class _ConversationDetailScreenState
   /// Bascule le composer vers la barre d'enregistrement.
   bool _recording = false;
   ChatMessageData? _editing;
+  final _selectedMessageIds = <String>{};
   final TextEditingController _editController = TextEditingController();
-
-  /// Une clé par message, pour pouvoir défiler jusqu'à lui.
-  ///
-  /// `Scrollable.ensureVisible` a besoin du `BuildContext` de la cible : il faut
-  /// donc une clé montée sur la bulle elle-même, qu'aucun index de liste ne peut
-  /// remplacer.
-  final Map<String, GlobalKey> _messageKeys = {};
-
-  /// Message mis en évidence après un retour depuis une citation.
-  String? _highlighted;
 
   /// En-tête du fil.
   ///
@@ -286,42 +307,11 @@ class _ConversationDetailScreenState
     });
   }
 
-  /// Remonte au message cité et le signale brièvement.
-  ///
-  /// Le simple défilement ne suffit pas : arrivé en haut d'un fil dense, rien ne
-  /// dit *lequel* des messages visibles était celui qu'on cherchait. Le
-  /// surlignage répond à cette question, puis s'efface pour ne pas rester comme
-  /// un état.
-  Future<void> _scrollToMessage(String id) async {
-    final key = _messageKeys[id];
-    final context = key?.currentContext;
-    if (context == null) return;
-
-    await Scrollable.ensureVisible(
-      context,
-      duration: DesignTokens.durationSlow,
-      curve: Curves.easeOutCubic,
-      // Un peu au-dessus du bord : collé en haut, le message se retrouverait
-      // sous la barre de navigation.
-      alignment: 0.3,
-    );
-    if (!mounted) return;
-
-    setState(() => _highlighted = id);
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (!mounted) return;
-    setState(() => _highlighted = null);
-  }
-
   /// Envoie la note vocale capturée.
   Future<void> _sendVoice(VoiceNoteData voice, String filePath) async {
     setState(() => _recording = false);
     await _sendFiles([filePath], MessageType.audio);
   }
-
-  /// Envoie des images choisies dans la photothèque ou prises à l'instant.
-  Future<void> _sendImages(List<String> paths) =>
-      _sendFiles(paths, MessageType.image);
 
   /// Dépose les fichiers puis les envoie en un seul message.
   ///
@@ -360,7 +350,7 @@ class _ConversationDetailScreenState
             MessageType.file => LocalizationHelper.of(
               context,
             ).chatDocumentSendFailed,
-            _ => 'Envoi des photos impossible. Réessayez.',
+            _ => LocalizationHelper.of(context).chatPhotoSendFailed,
           },
           isError: true,
         );
@@ -573,6 +563,94 @@ class _ConversationDetailScreenState
   // ───────────────────────────── Location ─────────────────────────────
 
   bool _locating = false;
+  LivePositionSession? _live;
+  String? _liveMessageId;
+  int _liveGeneration = 0;
+
+  void _stopLive({bool notify = true}) {
+    _liveGeneration++;
+    final session = _live;
+    _live = null;
+    _liveMessageId = null;
+    session?.stop();
+    if (notify && session != null && mounted) setState(() {});
+  }
+
+  Future<void> _shareLive() async {
+    if (_locating || _live != null) return;
+    final l = LocalizationHelper.of(context);
+    final owner = ref.read(currentUserIdProvider);
+    if (owner == null) return;
+    final chat = widget.conversationId;
+    final service = ref.read(currentLocationServiceProvider);
+    final overlays = ref.read(platformUiProvider).overlays;
+    final token = ++_liveGeneration;
+    bool active() =>
+        mounted &&
+        token == _liveGeneration &&
+        owner == ref.read(currentUserIdProvider) &&
+        widget.conversationId == chat &&
+        ModalRoute.of(context)?.isCurrent != false &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    _locating = true;
+    try {
+      final accepted = await overlays.confirm(
+        context: context,
+        title: l.threadToolsLive,
+        message: l.threadToolsLiveConfirm,
+        confirmLabel: l.chatLocationSend,
+        cancelLabel: l.cancel,
+      );
+      if (accepted != true || !active()) return;
+      final fix = await service.locate();
+      if (!active()) return;
+      if (fix is LocationFailure) {
+        _notifyLocationFailure(fix.reason, service);
+        return;
+      }
+      final first = (fix as LocationFound).location;
+      // Use one ordinary location so every client can still open the last fix.
+      final notifier = ref.read(threadProvider(chat).notifier);
+      String encode(ChatLocation p) => ChatLocation(
+        latitude: p.latitude,
+        longitude: p.longitude,
+        address:
+            '${l.threadToolsLastPosition} · ${ChatDateFormatter.timeLabel(DateTime.now())}',
+      ).encode();
+      final sent = await notifier.send(encode(first));
+      if (!active()) return;
+      final id = notifier.lastConfirmedMessageId;
+      if (!sent || id == null) {
+        _notify(l.threadToolsFailed);
+        return;
+      }
+      final session = LivePositionSession(
+        service: service,
+        initial: first,
+        canShare: () =>
+            active() &&
+            _currentMessages.any(
+              (m) => m.id == id && m.isMine(owner) && !m.isDeleted,
+            ),
+        update: (position) => notifier.edit(id, encode(position)),
+        onStop: (failed) {
+          if (!mounted || token != _liveGeneration) return;
+          setState(() {
+            _live = null;
+            _liveMessageId = null;
+          });
+          if (failed) _notify(l.threadToolsLiveFailed);
+        },
+      );
+      setState(() {
+        _live = session;
+        _liveMessageId = id;
+      });
+      session.start();
+    } finally {
+      _locating = false;
+    }
+  }
 
   /// "Send my location": locate, confirm, then send through the text path
   /// (the location travels as a text message, see [ChatLocation]).
@@ -674,23 +752,114 @@ class _ConversationDetailScreenState
     );
   }
 
-  /// Actions du menu d'en-tête.
-  ///
-  /// L'appel n'y figure plus : l'écran existe et son design est prêt, mais rien
-  /// ne compose derrière — proposer « Appel vocal » ouvrirait une conversation
-  /// simulée avec des participants inventés. Il reviendra avec le transport.
-  Future<void> _openCallOptions(BuildContext context, String name) async {
-    final choice = await ref
-        .read(platformUiProvider)
-        .overlays
-        .pickOption(
+  Future<void> _options(
+    ConversationListEntry? entry, {
+    bool profile = false,
+  }) async {
+    FocusScope.of(context).unfocus();
+    final owner = ref.read(currentUserIdProvider);
+    final id = widget.conversationId;
+    final l = LocalizationHelper.of(context);
+    final name = _conversation.name;
+    final choice = await showModalBottomSheet<Object>(
+      context: context,
+      useSafeArea: true,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: ThreadOptionsSheet(
+          name: name,
+          id: id,
+          entry: entry,
+          profile: profile,
+          allowReminders: Platform.isAndroid || Platform.isIOS,
+        ),
+      ),
+    );
+    if (!mounted ||
+        choice == null ||
+        ref.read(currentUserIdProvider) != owner ||
+        widget.conversationId != id) {
+      return;
+    }
+    if (choice is ConversationListEntry) {
+      _openTicket(choice);
+      return;
+    }
+    switch (choice as ThreadOption) {
+      case ThreadOption.profile:
+        return _options(entry, profile: true);
+      case ThreadOption.search:
+        return _find();
+      case ThreadOption.media:
+        return _find(MessageFilter.media);
+      case ThreadOption.stars:
+        return _find(MessageFilter.stars);
+      case ThreadOption.refresh:
+        return _refreshThread();
+      case ThreadOption.mute:
+        final mute = !ref.read(inboxToolsProvider).muted.contains(id);
+        final ok = await ref.read(inboxToolsProvider.notifier).setMuted([
+          id,
+        ], mute);
+        if (mounted && !ok) _notify(l.threadToolsSaveFailed);
+      case ThreadOption.ticket:
+        if (entry != null) _openTicket(entry);
+      case ThreadOption.note:
+        if (owner == null) return;
+        await showModalBottomSheet<void>(
           context: context,
-          title: name,
-          labels: const ['Actualiser la discussion'],
+          isScrollControlled: true,
+          useSafeArea: true,
+          showDragHandle: true,
+          builder: (_) => PrivateNoteSheet(owner: owner, thread: id),
         );
-    if (choice == null || !context.mounted) return;
-    if (choice == 0) {
-      await ref.read(threadProvider(widget.conversationId).notifier).refresh();
+      case ThreadOption.reminder:
+        if (owner != null) {
+          await showThreadReminder(context, owner: owner, conversationId: id);
+        }
+    }
+  }
+
+  void _openTicket(ConversationListEntry entry) {
+    if (entry.ticketId != null) {
+      showSupportTicketSheet(context, entry);
+      return;
+    }
+    if (entry.orderNumber case final number?) {
+      Clipboard.setData(ClipboardData(text: number));
+      _notify(LocalizationHelper.of(context).threadToolsCopied, isError: false);
+    }
+  }
+
+  void _toggleSelected(String id) {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      if (!_selectedMessageIds.remove(id)) _selectedMessageIds.add(id);
+    });
+  }
+
+  void _clearSelection() => setState(_selectedMessageIds.clear);
+
+  Future<void> _forwardSelected(List<MessageEntity> messages) async {
+    final forwarded = await context.push<bool>(
+      AppUiRoute.forwardMessages,
+      extra: ForwardMessagesArgs(
+        sourceConversationId: widget.conversationId,
+        messages: List.unmodifiable(messages),
+        onForwarded: (id) {
+          if (mounted) setState(() => _selectedMessageIds.remove(id));
+        },
+      ),
+    );
+    if (mounted && forwarded == true) {
+      _notify(
+        LocalizationHelper.of(context).chatForwardConfirmed,
+        isError: false,
+      );
     }
   }
 
@@ -701,17 +870,37 @@ class _ConversationDetailScreenState
   /// refuserait.
   List<PlatformMenuAction> _messageActions(
     BuildContext context,
-    ChatMessageData message,
-  ) {
+    ChatMessageData message, {
+    required MessageEntity entity,
+    required MessageEntity? forwardable,
+  }) {
+    final l = LocalizationHelper.of(context);
+    final marks = ref.read(threadMarksProvider(widget.conversationId));
+    final star = marks.stars.contains(message.id);
+    final pinned = marks.pinned == message.id;
     return [
+      if (forwardable != null) ...[
+        PlatformMenuAction(
+          label: LocalizationHelper.of(context).chatForward,
+          icon: ForwardMessagesScreen.forwardIcon,
+          sfSymbol: 'arrowshape.turn.up.right.fill',
+          onPressed: () => _forwardSelected([forwardable]),
+        ),
+        PlatformMenuAction(
+          label: LocalizationHelper.of(context).chatForwardSelect,
+          icon: Icons.check_circle_outline,
+          sfSymbol: 'checkmark.circle',
+          onPressed: () => _toggleSelected(message.id),
+        ),
+      ],
       PlatformMenuAction(
-        label: 'Répondre',
+        label: l.threadToolsReply,
         icon: Iconsax.undo,
         sfSymbol: 'arrowshape.turn.up.left',
         onPressed: () => _startReply(message),
       ),
       PlatformMenuAction(
-        label: 'Copier',
+        label: l.threadToolsCopy,
         icon: Iconsax.copy,
         sfSymbol: 'doc.on.doc',
         onPressed: () {
@@ -723,13 +912,31 @@ class _ConversationDetailScreenState
           );
         },
       ),
+      PlatformMenuAction(
+        label: star ? l.threadToolsUnstar : l.threadToolsStar,
+        icon: star ? Icons.star : Icons.star_outline,
+        sfSymbol: star ? 'star.fill' : 'star',
+        onPressed: () => _changeMark(star: message.id),
+      ),
+      PlatformMenuAction(
+        label: pinned ? l.threadToolsUnpin : l.threadToolsPin,
+        icon: pinned ? CupertinoIcons.pin_slash : CupertinoIcons.pin_fill,
+        sfSymbol: pinned ? 'pin.slash' : 'pin.fill',
+        onPressed: () => _changeMark(pin: pinned ? null : message.id),
+      ),
+      PlatformMenuAction(
+        label: l.threadToolsInfo,
+        icon: Icons.info_outline,
+        sfSymbol: 'info.circle',
+        onPressed: () => _showInfo(entity),
+      ),
       if (message.isMine &&
           !message.isVoice &&
           !message.hasAttachments &&
           !message.hasDocuments &&
           message.location == null)
         PlatformMenuAction(
-          label: 'Modifier',
+          label: l.threadToolsEdit,
           icon: Iconsax.edit_2,
           sfSymbol: 'pencil',
           onPressed: () {
@@ -739,13 +946,82 @@ class _ConversationDetailScreenState
         ),
       if (message.isMine)
         PlatformMenuAction(
-          label: 'Supprimer',
+          label: l.threadToolsDelete,
           icon: Iconsax.trash,
           sfSymbol: 'trash',
           isDestructive: true,
           onPressed: () => _deleteMessage(message),
         ),
     ];
+  }
+
+  Future<void> _changeMark({String? star, String? pin}) async {
+    final marks = ref.read(threadMarksProvider(widget.conversationId).notifier);
+    final ok = await (star == null ? marks.pin(pin) : marks.toggleStar(star));
+    if (mounted && !ok) {
+      _notify(LocalizationHelper.of(context).threadToolsSaveFailed);
+    }
+  }
+
+  void _showInfo(MessageEntity message) {
+    final l = LocalizationHelper.of(context);
+    final peer = ref
+        .read(supportQueueProvider)
+        .value
+        ?.where((e) => e.conversationId == widget.conversationId)
+        .firstOrNull
+        ?.peerId;
+    final receipt = message.receipts.where((r) => r.userId == peer).firstOrNull;
+    final dates = MaterialLocalizations.of(context);
+    String stamp(DateTime time) =>
+        '${dates.formatMediumDate(time.toLocal())} · ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(time.toLocal()))}';
+    final mine = message.isMine(ref.read(currentUserIdProvider));
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                l.threadToolsInfo,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              ListTile(
+                leading: const Icon(Icons.done),
+                title: Text(l.threadToolsSent),
+                subtitle: Text(stamp(message.sentAt)),
+              ),
+              if (mine &&
+                  (receipt?.deliveredAt != null ||
+                      message.delivery != MessageDelivery.sent))
+                ListTile(
+                  leading: const Icon(Icons.done_all),
+                  title: Text(l.threadToolsDelivered),
+                  subtitle: receipt?.deliveredAt == null
+                      ? null
+                      : Text(stamp(receipt!.deliveredAt!)),
+                ),
+              if (mine &&
+                  (receipt?.readAt != null ||
+                      message.delivery == MessageDelivery.read))
+                ListTile(
+                  leading: Icon(
+                    Icons.done_all,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  title: Text(l.threadToolsRead),
+                  subtitle: receipt?.readAt == null
+                      ? null
+                      : Text(stamp(receipt!.readAt!)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteMessage(ChatMessageData message) async {
@@ -761,6 +1037,7 @@ class _ConversationDetailScreenState
           isDestructive: true,
         );
     if (accepted != true || !mounted) return;
+    if (_liveMessageId == message.id) _stopLive();
     final ok = await ref
         .read(threadProvider(widget.conversationId).notifier)
         .delete(message.id);
@@ -810,14 +1087,16 @@ class _ConversationDetailScreenState
 
   @override
   Widget build(BuildContext context) {
+    if (ModalRoute.isCurrentOf(context) == false && _live != null) {
+      _stopLive(notify: false);
+    }
     final draft = ref.watch(messageDraftProvider(widget.conversationId));
     final platformUi = ref.watch(platformUiProvider);
     final isApple = platformUi.platform.isApple;
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final entry = ref
-        .watch(supportQueueProvider)
-        .value
+    final queue = ref.watch(supportQueueProvider);
+    final entry = queue.value
         ?.where((e) => e.conversationId == widget.conversationId)
         .firstOrNull;
     // The inbox entry carries the peer's photo: the header shows it and opens
@@ -830,12 +1109,23 @@ class _ConversationDetailScreenState
       avatarUrl: entry?.avatarUrl,
     );
     final peerRole = entry?.peerRoleLabel;
+    final isSupport = entry?.isSupport == true || entry?.ticketId != null;
+    final orderNumber = isSupport ? entry?.orderNumber?.trim() : null;
     final async = ref.watch(threadProvider(widget.conversationId));
     final thread = async.value;
     final locked = thread is ThreadLocked;
-    final messages = _visibleMessages(
-      thread is ThreadMessages ? thread.messages : const [],
-    );
+    final source = thread is ThreadMessages
+        ? thread.messages
+        : const <MessageEntity>[];
+    final messages = _visibleMessages(source);
+    final selected = source
+        .where(
+          (message) =>
+              _selectedMessageIds.contains(message.id) && message.canForward,
+        )
+        .toList();
+    final selecting = selected.isNotEmpty;
+    final l10n = LocalizationHelper.of(context);
 
     if (thread is ThreadMessages) _scheduleRead();
     final typing =
@@ -845,10 +1135,15 @@ class _ConversationDetailScreenState
         ref.watch(conversationPresenceProvider(widget.conversationId)).value ??
         const <String, Map<String, dynamic>>{};
     final me = ref.watch(currentUserIdProvider);
+    final marks = ref.watch(threadMarksProvider(widget.conversationId));
+    if (queue.hasValue || !queue.isLoading || widget.initialMessageId != null) {
+      _trackMessages(source, me, entry?.unreadCount ?? 0);
+    }
+    final pin = source.where((m) => m.id == marks.pinned).firstOrNull;
     final peerPresent = isConversationPeerPresent(
       peerId: entry?.peerId,
       currentUserId: me,
-      isSupport: entry?.isSupport == true || entry?.ticketId != null,
+      isSupport: isSupport,
       members: present,
     );
 
@@ -862,25 +1157,127 @@ class _ConversationDetailScreenState
     //
     // Le geste de retour par balayage reste assuré par la route, pas par la
     // barre : il n'est pas perdu.
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       body: Column(
         children: [
-          _ConversationHeader(
-            conversation: conversation,
-            callAction: SupportCallbackButton(
-              conversationId: widget.conversationId,
-              eligible:
-                  (entry?.isSupport == true || entry?.ticketId != null) &&
-                  entry?.peerRole?.canBeCalledBySupport == true,
+          if (selecting)
+            Material(
+              color: theme.appBarTheme.backgroundColor,
+              child: SafeArea(
+                bottom: false,
+                child: SizedBox(
+                  height: kToolbarHeight,
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: l10n.cancel,
+                        onPressed: _clearSelection,
+                        icon: Icon(
+                          Icons.close,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      Expanded(
+                        child: SectionAppBarTitle(
+                          title: l10n.chatForwardCount(selected.length),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.chatForward,
+                        onPressed: () => _forwardSelected(selected),
+                        icon: const Icon(ForwardMessagesScreen.forwardIcon),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            _ConversationHeader(
+              conversation: conversation,
+              callAction: SupportCallbackButton(
+                conversationId: widget.conversationId,
+                eligible:
+                    isSupport && entry?.peerRole?.canBeCalledBySupport == true,
+              ),
+              peerRole: peerRole,
+              peerOnline: peerPresent,
+              onBack: widget.embedded ? widget.onBack : () => context.pop(),
+              onMore: () => _options(entry),
+              onProfile: () => _options(entry, profile: true),
+              isApple: isApple,
             ),
-            peerRole: peerRole,
-            orderNumber: entry?.orderNumber,
-            peerOnline: peerPresent,
-            onBack: widget.embedded ? widget.onBack : () => context.pop(),
-            onMore: () => _openCallOptions(context, conversation.name),
-            isApple: isApple,
-          ),
+          if (orderNumber != null && orderNumber.isNotEmpty)
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: entry == null ? null : () => _openTicket(entry),
+                child: _ThreadOrderReference(number: orderNumber),
+              ),
+            ),
+          if (_live != null)
+            Material(
+              color: theme.colorScheme.primaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.only(left: 16),
+                child: Row(
+                  children: [
+                    const Icon(Icons.my_location, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        l10n.threadToolsLiveActive,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _stopLive,
+                      child: Text(l10n.threadToolsStop),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (_results case final hits?) _hitBar(hits, l10n),
+          if (marks.pinned != null &&
+              pin?.isDeleted != true &&
+              !selecting &&
+              !locked)
+            Material(
+              color: theme.colorScheme.primary.withValues(alpha: 0.06),
+              child: InkWell(
+                onTap: () => _scrollToMessage(marks.pinned!),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 16),
+                  child: Row(
+                    children: [
+                      Icon(
+                        CupertinoIcons.pin_fill,
+                        size: 16,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          pin == null
+                              ? l10n.threadToolsPinned
+                              : messagePreview(pin, l10n),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.threadToolsUnpin,
+                        icon: const Icon(CupertinoIcons.pin_slash, size: 17),
+                        onPressed: () => _changeMark(pin: null),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           // Le motif ne couvre que la zone des messages.
           //
           // Posé sur tout l'écran, il traversait le composer et le bandeau de
@@ -924,13 +1321,12 @@ class _ConversationDetailScreenState
                   )
                 else
                   NotificationListener<ScrollNotification>(
-                    onNotification: (_) {
+                    onNotification: (notification) {
+                      _onThreadScroll(notification);
                       _scheduleRead();
                       return false;
                     },
-                    // Pull-down at the visual top of the reversed list. The
-                    // newest edge stays the anchor; older history keeps its
-                    // explicit "load previous" action below.
+                    // Pull to refresh remains available on short conversations.
                     child: PlatformReversedRefresh(
                       onRefresh: _refreshThread,
                       child: StickyDateList(
@@ -945,17 +1341,25 @@ class _ConversationDetailScreenState
                           for (var i = 0; i < messages.length; i++)
                             DatedMessage(
                               sentAt: messages[i].sentAt ?? DateTime.now(),
-                              child: _buildBubble(
-                                context,
-                                platformUi,
-                                messages,
-                                i,
+                              child: _withUnreadMarker(
+                                source[i],
+                                _buildBubble(
+                                  context,
+                                  platformUi,
+                                  messages,
+                                  i,
+                                  entity: source[i],
+                                  selecting: selecting,
+                                  marks: marks,
+                                ),
+                                l10n,
                               ),
                             ),
                         ],
                       ),
                     ),
                   ),
+                ..._navigationControls(l10n),
               ],
             ),
           ),
@@ -965,13 +1369,6 @@ class _ConversationDetailScreenState
               'Actualisation impossible. Les messages affichés sont conservés.',
             ),
           if (typing.isNotEmpty) Text('${typing.values.join(', ')} écrit…'),
-          if (ref.read(threadProvider(widget.conversationId).notifier).hasMore)
-            TextButton(
-              onPressed: () => ref
-                  .read(threadProvider(widget.conversationId).notifier)
-                  .loadOlder(),
-              child: const Text('Charger les messages précédents'),
-            ),
           if (_editing != null)
             Padding(
               padding: const EdgeInsets.all(12),
@@ -1002,35 +1399,64 @@ class _ConversationDetailScreenState
             )
           else if (_recording)
             VoiceRecorderBar(
+              gesture: _voiceGesture,
               onSend: _sendVoice,
               onCancel: () => setState(() => _recording = false),
             )
           else
-            MessageComposer(
-              key: ValueKey(
-                'composer-${me ?? 'pending'}-${widget.conversationId}',
-              ),
-              restorationId:
+            Visibility(
+              visible: !selecting,
+              maintainState: true,
+              child: MessageComposer(
+                key: ValueKey(
                   'composer-${me ?? 'pending'}-${widget.conversationId}',
-              onSend: _send,
-              initialText: draft,
-              onDraftChanged: (text) => ref
-                  .read(messageDraftProvider(widget.conversationId).notifier)
-                  .set(text),
-              onTyping: _typingChanged,
-              onPickImages: _sendImages,
-              onPickDocument: _sendDocument,
-              onPickVideo: (file) => _sendDocument(file, isVideo: true),
-              onShareLocation:
-                  ref.read(currentLocationServiceProvider).isAvailable
-                  ? _shareLocation
-                  : null,
-              placeholder: 'Écrire un message…',
-              replyTo: _replyTo,
-              onCancelReply: () => setState(() => _replyTo = null),
-              onRecordVoice: () => setState(() => _recording = true),
+                ),
+                restorationId:
+                    'composer-${me ?? 'pending'}-${widget.conversationId}',
+                onSend: _send,
+                initialText: draft,
+                onDraftChanged: (text) => ref
+                    .read(messageDraftProvider(widget.conversationId).notifier)
+                    .set(text),
+                onTyping: _typingChanged,
+                voiceGesture: _voiceGesture,
+                onSendPhotos: (paths, caption) =>
+                    _sendFiles(paths, MessageType.image, content: caption),
+                onPickDocument: _sendDocument,
+                onPickVideo: (file) => _sendDocument(file, isVideo: true),
+                onShareLiveLocation:
+                    _live == null &&
+                        ref.read(currentLocationServiceProvider).isAvailable &&
+                        me != null
+                    ? _shareLive
+                    : null,
+                onShareLocation:
+                    ref.read(currentLocationServiceProvider).isAvailable
+                    ? _shareLocation
+                    : null,
+                placeholder: 'Écrire un message…',
+                replyTo: _replyTo,
+                onCancelReply: () => setState(() => _replyTo = null),
+                onRecordVoice: () => setState(() => _recording = true),
+              ),
             ),
+          if (selecting) const SafeArea(top: false, child: SizedBox.shrink()),
         ],
+      ),
+    );
+    return PopScope(
+      canPop: !selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && selecting) _clearSelection();
+      },
+      child: VoiceThreadPlaylist(
+        key: ValueKey(widget.conversationId),
+        conversationId: widget.conversationId,
+        messages: messages,
+        resolveSource: (id, source) => ref
+            .read(threadProvider(widget.conversationId).notifier)
+            .cachedVoiceSource(id, source),
+        child: scaffold,
       ),
     );
   }
@@ -1045,18 +1471,36 @@ class _ConversationDetailScreenState
     BuildContext context,
     PlatformUi platformUi,
     List<ChatMessageData> messages,
-    int index,
-  ) {
-    final message = _withSender(messages[index]);
+    int index, {
+    required MessageEntity entity,
+    required bool selecting,
+    required ThreadMarks marks,
+  }) {
+    final rawMessage = messages[index];
 
-    final entity = switch (ref
-        .read(threadProvider(widget.conversationId))
-        .value) {
-      ThreadMessages(:final messages) =>
-        messages.where((m) => m.id == message.id).firstOrNull,
-      _ => null,
-    };
-    if (entity?.type == MessageType.system) {
+    if (entity.isDeleted) {
+      final theme = Theme.of(context);
+      return KeyedSubtree(
+        key: _messageKeys.putIfAbsent(rawMessage.id, GlobalKey.new),
+        child: Align(
+          alignment: rawMessage.isOutgoing
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Text(
+              LocalizationHelper.of(context).chatMessageDeleted,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final message = _withSender(rawMessage);
+
+    if (entity.type == MessageType.system) {
       return Padding(
         padding: const EdgeInsets.all(12),
         child: Center(
@@ -1085,6 +1529,7 @@ class _ConversationDetailScreenState
       context: context,
       // L'exemplaire sans clé : le panneau en affiche une copie.
       preview: ChatBubble(
+        isPreview: true,
         message: message,
         isFirstOfGroup: position.isFirst,
         isLastOfGroup: position.isLast,
@@ -1093,7 +1538,14 @@ class _ConversationDetailScreenState
       ),
       alignEnd: message.isOutgoing,
       selectedReaction: message.reaction,
-      actions: _messageActions(context, message),
+      actions: _messageActions(
+        context,
+        message,
+        entity: entity,
+        forwardable: entity.canForward && !_recording && _editing == null
+            ? entity
+            : null,
+      ),
       onReact: (emoji) => _react(message, emoji),
     );
 
@@ -1105,7 +1557,8 @@ class _ConversationDetailScreenState
       ),
       isFirstOfGroup: position.isFirst,
       isLastOfGroup: position.isLast,
-      showStatus: index == _lastSentOf(messages),
+      starred: marks.stars.contains(message.id),
+      forwarded: marks.forwarded.contains(message.id),
       showAuthorAlways: true,
       resolveVoiceSource: (source) => ref
           .read(threadProvider(widget.conversationId).notifier)
@@ -1125,6 +1578,37 @@ class _ConversationDetailScreenState
       key: key,
       child: _Highlightable(active: _highlighted == message.id, child: bubble),
     );
+
+    if (selecting) {
+      if (!entity.canForward) return IgnorePointer(child: keyed);
+      final selected = _selectedMessageIds.contains(message.id);
+      final colors = Theme.of(context).colorScheme;
+      return Semantics(
+        button: true,
+        selected: selected,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _toggleSelected(message.id),
+          onLongPress: () => _toggleSelected(message.id),
+          child: ColoredBox(
+            color: selected
+                ? colors.primary.withValues(alpha: 0.11)
+                : Colors.transparent,
+            child: Row(
+              children: [
+                const SizedBox(width: 8),
+                Icon(
+                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  color: selected ? colors.primary : colors.onSurfaceVariant,
+                  size: 20,
+                ),
+                Expanded(child: IgnorePointer(child: keyed)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     // L'indicateur de saisie n'est pas un message : rien à citer, à copier ni
     // sur quoi réagir.
@@ -1158,7 +1642,11 @@ class _ConversationDetailScreenState
 
     return SwipeToReply(
       onReply: () => _startReply(message),
-      child: GestureDetector(onLongPress: showActions, child: keyed),
+      child: GestureDetector(
+        onDoubleTap: () => _react(message, '❤️'),
+        onLongPress: showActions,
+        child: keyed,
+      ),
     );
   }
 
@@ -1173,14 +1661,6 @@ class _ConversationDetailScreenState
       extra: {'images': images, 'initialIndex': 0},
     );
   }
-
-  /// Index du dernier message émis, seul à porter son état d'acheminement.
-  ///
-  /// Recalculé à chaque construction plutôt que mémorisé : l'envoi d'un message
-  /// le déplace, et un index gardé en champ finirait par désigner une bulle
-  /// reçue.
-  int _lastSentOf(List<ChatMessageData> messages) =>
-      messages.lastIndexWhere((m) => m.isMine && !m.isTyping);
 
   /// Détermine si l'entrée [index] ouvre ou ferme une série du même auteur.
   ///
@@ -1218,19 +1698,18 @@ class _ConversationHeader extends StatelessWidget {
     required this.conversation,
     required this.onBack,
     required this.onMore,
+    required this.onProfile,
     required this.isApple,
     this.callAction,
     this.peerRole,
-    this.orderNumber,
     this.peerOnline = false,
   });
 
   final ConversationListItemData conversation;
 
-  /// Human number of the order the request is about, shown after the name.
-  final String? orderNumber;
   final VoidCallback? onBack;
   final VoidCallback onMore;
+  final VoidCallback onProfile;
   final bool isApple;
   final Widget? callAction;
   final String? peerRole;
@@ -1306,16 +1785,13 @@ class _ConversationHeader extends StatelessWidget {
           Expanded(
             child: GestureDetector(
               // Le nom mène à la fiche du contact, comme sur iOS.
-              onTap: () {},
+              onTap: onProfile,
               behavior: HitTestBehavior.opaque,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // 16 pt rather than the 17 pt headline: the order number
-                  // shares the line and the name must leave it room.
                   ConversationTitle(
                     name: conversation.name,
-                    orderNumber: orderNumber,
                     nameStyle: theme.textTheme.titleMedium
                         ?.merge(AppleType.headline)
                         .copyWith(
@@ -1339,20 +1815,55 @@ class _ConversationHeader extends StatelessWidget {
             ),
           ),
           ?callAction,
-          // Les trois points ouvrent le choix du type d'appel.
-          GestureDetector(
-            onTap: onMore,
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.all(DesignTokens.spaceS),
-              child: Icon(
-                isApple ? CupertinoIcons.ellipsis : Iconsax.more,
-                size: DesignTokens.iconM,
-                color: DesignTokens.getTextColorWithOpacity(context, 0.7),
-              ),
+          IconButton(
+            tooltip: LocalizationHelper.of(context).threadToolsMore,
+            onPressed: onMore,
+            icon: Icon(
+              isApple ? CupertinoIcons.ellipsis : Iconsax.more,
+              size: DesignTokens.iconM,
+              color: DesignTokens.getTextColorWithOpacity(context, 0.7),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Full order reference, kept in view independently of the scrolling messages.
+class _ThreadOrderReference extends StatelessWidget {
+  const _ThreadOrderReference({required this.number});
+
+  final String number;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.primary.withValues(alpha: 0.05),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DesignTokens.spaceM,
+          vertical: DesignTokens.spaceS,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Iconsax.box, size: 16, color: theme.colorScheme.primary),
+            const SizedBox(width: DesignTokens.spaceS),
+            Flexible(
+              child: Text(
+                LocalizationHelper.of(context).chatOrderNumber(number),
+                style: theme.textTheme.bodySmall
+                    ?.merge(AppleType.footnote)
+                    .copyWith(
+                      color: theme.colorScheme.onSurface,
+                      fontWeight: FontWeight.w500,
+                    ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

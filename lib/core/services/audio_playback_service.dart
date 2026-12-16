@@ -15,7 +15,12 @@ abstract interface class AudioPlaybackService {
   Future<void> dispose();
 }
 
-class DeviceAudioPlaybackService implements AudioPlaybackService {
+abstract interface class VariableSpeedPlayback {
+  Future<void> setSpeed(double value);
+}
+
+class DeviceAudioPlaybackService
+    implements AudioPlaybackService, VariableSpeedPlayback {
   /// [player] is for tests; a real one is created otherwise.
   DeviceAudioPlaybackService({AudioPlayer? player})
     : _player = player ?? AudioPlayer();
@@ -74,6 +79,8 @@ class DeviceAudioPlaybackService implements AudioPlaybackService {
   }
 
   @override
+  Future<void> setSpeed(double value) => _player.setPlaybackRate(value);
+  @override
   Future<void> pause() => _player.pause();
   @override
   Future<void> dispose() => _player.dispose();
@@ -83,11 +90,28 @@ class DeviceAudioPlaybackService implements AudioPlaybackService {
 class VoicePlaybackCoordinator {
   static final shared = VoicePlaybackCoordinator();
   AudioPlaybackService? _active;
+  int _latest = 0;
+
+  // Resolve remote files concurrently, but honor the user's most recent tap.
+  int requestPlayback() => ++_latest;
+  bool isLatest(int ticket) => ticket == _latest;
+
   Future<void> activate(AudioPlaybackService player) async {
     final previous = _active;
     _active = player;
     if (previous != null && !identical(previous, player)) {
       await previous.pause();
+    }
+  }
+
+  bool isActive(AudioPlaybackService player) => identical(_active, player);
+
+  Future<void> pauseActive() async {
+    ++_latest;
+    final current = _active;
+    _active = null;
+    if (current != null) {
+      await current.pause();
     }
   }
 

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../config/router/app_router.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/constants/app_ui_route.dart';
+import '../../../core/providers/messaging/inbox_tools_provider.dart';
 import '../../../core/providers/messaging/support_provider.dart';
 import '../../../core/providers/realtime/push_provider.dart';
 import '../../../core/providers/realtime/realtime_provider.dart';
@@ -53,7 +54,7 @@ class _IncomingMessageListenerState
     ref.listen<AsyncValue<IncomingMessage>>(incomingMessageProvider, (_, next) {
       final message = next.value;
       if (message == null || !mounted) return;
-      _show(message);
+      unawaited(_showUnlessMuted(message));
     });
 
     // Tapping a system notification opens its conversation.
@@ -124,7 +125,12 @@ class _IncomingMessageListenerState
     unawaited(router.push(path, extra: {'contactName': route.title}));
   }
 
-  void _show(IncomingMessage message) {
+  Future<void> _showUnlessMuted(IncomingMessage message) async {
+    final allowed = await ref
+        .read(inboxToolsProvider.notifier)
+        .allowsBanner(message.conversationId);
+    if (!mounted || !allowed) return;
+
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
 

@@ -159,8 +159,8 @@ void main() {
   group('narrow, RTL and locales', () {
     for (final direction in TextDirection.values) {
       for (final width in [320.0, 390.0]) {
-        testWidgets('${direction.name} at $width px: no overflow, order tail '
-            'stays readable', (tester) async {
+        testWidgets('${direction.name} at $width px: long names fit without '
+            'an order suffix', (tester) async {
           await tester.pumpWidget(
             _app(
               Center(
@@ -185,21 +185,17 @@ void main() {
             ),
           );
           expect(tester.takeException(), isNull);
-          final order = find.byKey(ConversationTitle.orderKey);
-          expect(order, findsOneWidget);
-          final label = tester.widget<Text>(order).data!;
-          expect(label, startsWith('('));
-          expect(label, endsWith(')'));
-          // The distinctive end is kept even when the line is tight.
-          expect(label, contains('…'));
-          expect(label, endsWith('D)'));
-          expect(_paragraph(tester, order).didExceedMaxLines, isFalse);
+          expect(find.byKey(ConversationTitle.orderKey), findsNothing);
+          expect(find.textContaining('12CD'), findsNothing);
+          expect(find.text(_longName), findsOneWidget);
+          expect(find.text('mercredi'), findsOneWidget);
         });
       }
     }
 
-    testWidgets('a short order number is shown whole and the name keeps the '
-        'rest of the line', (tester) async {
+    testWidgets('even a short order number is omitted from the inbox', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         _app(
           const SizedBox(
@@ -217,7 +213,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('(1731)'), findsOneWidget);
+      expect(find.textContaining('1731'), findsNothing);
       expect(
         _paragraph(
           tester,
@@ -297,9 +293,7 @@ void main() {
       expect(colors, hasLength(3), reason: 'each role is distinguishable');
     });
 
-    testWidgets('the driver badge is a motorbike, not a truck', (
-      tester,
-    ) async {
+    testWidgets('the driver badge is a motorbike, not a truck', (tester) async {
       expect(InboxAvatar.iconFor(UserRole.delivery), Icons.two_wheeler);
       await tester.pumpWidget(
         _app(

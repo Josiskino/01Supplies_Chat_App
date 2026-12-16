@@ -11,7 +11,13 @@ abstract interface class VoiceCaptureDevice {
   Future<void> dispose();
 }
 
-class MicrophoneCaptureDevice implements VoiceCaptureDevice {
+abstract interface class PausableVoiceCapture {
+  Future<void> pause();
+  Future<void> resume();
+}
+
+class MicrophoneCaptureDevice
+    implements VoiceCaptureDevice, PausableVoiceCapture {
   final AudioRecorder _recorder = AudioRecorder();
   @override
   Future<bool> hasPermission() => _recorder.hasPermission();
@@ -28,6 +34,10 @@ class MicrophoneCaptureDevice implements VoiceCaptureDevice {
   Future<double> amplitude() async =>
       (((await _recorder.getAmplitude()).current + 45) / 45).clamp(0.05, 1.0);
   @override
+  Future<void> pause() => _recorder.pause();
+  @override
+  Future<void> resume() => _recorder.resume();
+  @override
   Future<String?> stop() => _recorder.stop();
   @override
   Future<void> cancel() => _recorder.cancel();
@@ -35,9 +45,11 @@ class MicrophoneCaptureDevice implements VoiceCaptureDevice {
   Future<void> dispose() => _recorder.dispose();
 }
 
+enum VoiceRecordingFailure { permission, interrupted, tooShort }
+
 class VoiceRecordingException implements Exception {
-  const VoiceRecordingException(this.message);
-  final String message;
+  const VoiceRecordingException(this.cause);
+  final VoiceRecordingFailure cause;
 }
 
 class CapturedVoiceRecording {
@@ -93,9 +105,7 @@ class VoiceRecordingSession {
   Future<bool> _start() async {
     if (!await _device.hasPermission()) {
       if (_closed) return false;
-      throw const VoiceRecordingException(
-        'Autorisez le microphone pour enregistrer une note vocale.',
-      );
+      throw const VoiceRecordingException(VoiceRecordingFailure.permission);
     }
     if (_closed) return false;
     _path = await _createPath();
@@ -107,23 +117,52 @@ class VoiceRecordingSession {
     return true;
   }
 
-  Future<double> amplitude() =>
-      _active && !_closed ? _device.amplitude() : Future.value(0.05);
+  Future<void> _controls = Future.value();
+  bool _paused = false;
+  bool get canPause => _device is PausableVoiceCapture;
+  bool get isPaused => _paused;
+
+  Future<void> pause() => _setPaused(true);
+  Future<void> resume() => _setPaused(false);
+
+  Future<void> _setPaused(bool next) {
+    final device = _device;
+    if (_closed || _finishing != null || device is! PausableVoiceCapture) {
+      return Future.value();
+    }
+    final operation = _controls.then((_) async {
+      if (!await start() || _closed || !_active || _paused == next) return;
+      if (next) {
+        await (device as PausableVoiceCapture).pause();
+        _clock.stop();
+      } else {
+        await (device as PausableVoiceCapture).resume();
+        _clock.start();
+      }
+      _paused = next;
+    });
+    // A failed pause must not prevent a later stop or disposal.
+    _controls = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<double> amplitude() => _active && !_closed && !_paused
+      ? _device.amplitude()
+      : Future.value(0.05);
   Future<CapturedVoiceRecording> finish() => _finishing ??= _finish();
   Future<CapturedVoiceRecording> _finish() async {
+    await _controls;
     if (!await start() || _closed || !_active) {
-      throw const VoiceRecordingException('Enregistrement indisponible.');
+      throw const VoiceRecordingException(VoiceRecordingFailure.interrupted);
     }
     final path = await _device.stop() ?? _path;
     _active = false;
     _clock.stop();
     if (_closed || path == null) {
-      throw const VoiceRecordingException('Enregistrement interrompu.');
+      throw const VoiceRecordingException(VoiceRecordingFailure.interrupted);
     }
     if (elapsed < minimumDuration) {
-      throw const VoiceRecordingException(
-        'Le vocal est trop court. Enregistrez au moins une seconde.',
-      );
+      throw const VoiceRecordingException(VoiceRecordingFailure.tooShort);
     }
     _transferred = true;
     return CapturedVoiceRecording(path, elapsed);
@@ -135,6 +174,7 @@ class VoiceRecordingSession {
   }
 
   Future<void> _close() async {
+    await _controls;
     try {
       await _starting;
     } catch (_) {

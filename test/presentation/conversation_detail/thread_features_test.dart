@@ -183,6 +183,8 @@ void main() {
         await tester.drag(find.byType(StickyDateList), const Offset(0, 300));
         await tester.pump();
       }
+      // Let the double-tap recognizer release the final drag pointer.
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byType(DatePill), findsAtLeastNWidgets(1));
     });
   });
@@ -270,6 +272,16 @@ void main() {
         }
         return true;
       });
+    }
+    for (final link in links) {
+      final color = link.style!.color!;
+      expect(color.b, greaterThan(color.r));
+      expect(color.b, greaterThan(color.g));
+      expect(link.style?.decorationColor, color);
+      expect(link.style?.decoration, TextDecoration.underline);
+      expect(link.style?.decorationThickness, inInclusiveRange(1.0, 1.3));
+      expect(link.style?.fontWeight, FontWeight.w500);
+      expect((color.g - color.r).abs(), lessThan(0.20));
     }
     expect(links.map((span) => span.text), [
       'https://example.test/a?ref=chat',

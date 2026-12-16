@@ -33,6 +33,13 @@ enum MessageDelivery {
   );
 }
 
+class MessageReceipt {
+  const MessageReceipt({required this.userId, this.deliveredAt, this.readAt});
+  final String userId;
+  final DateTime? deliveredAt;
+  final DateTime? readAt;
+}
+
 /// Un message du fil.
 class MessageEntity {
   const MessageEntity({
@@ -44,6 +51,7 @@ class MessageEntity {
     required this.delivery,
     required this.sentAt,
     this.sender,
+    this.receipts = const [],
     this.replyToId,
     this.replyToContent,
     this.replyToAuthor,
@@ -53,6 +61,7 @@ class MessageEntity {
     this.reaction,
     this.isPending = false,
     this.isFailed = false,
+    this.isDeleted = false,
   });
 
   final String id;
@@ -62,6 +71,7 @@ class MessageEntity {
   final MessageType type;
   final MessageDelivery delivery;
   final DateTime sentAt;
+  final List<MessageReceipt> receipts;
 
   /// L'auteur, quand l'API le peuple.
   final UserEntity? sender;
@@ -89,6 +99,7 @@ class MessageEntity {
   /// forme d'une chaîne casse dès que le serveur change ses identifiants.
   final bool isPending;
   final bool isFailed;
+  final bool isDeleted;
 
   MessageEntity copyWith({
     MessageDelivery? delivery,
@@ -106,6 +117,7 @@ class MessageEntity {
     delivery: delivery ?? this.delivery,
     sentAt: sentAt,
     sender: sender ?? this.sender,
+    receipts: receipts,
     replyToId: replyToId,
     replyToContent: replyToContent ?? this.replyToContent,
     replyToAuthor: replyToAuthor ?? this.replyToAuthor,
@@ -115,6 +127,20 @@ class MessageEntity {
     reaction: reaction,
     isPending: isPending ?? this.isPending,
     isFailed: isFailed ?? this.isFailed,
+    isDeleted: isDeleted,
+  );
+
+  /// The deleted record retains its place in the thread without the payload.
+  MessageEntity asDeleted() => MessageEntity(
+    id: id,
+    conversationId: conversationId,
+    senderId: senderId,
+    content: '',
+    type: MessageType.text,
+    delivery: delivery,
+    sentAt: sentAt,
+    sender: sender,
+    isDeleted: true,
   );
 
   bool get hasAttachments => attachments.isNotEmpty;

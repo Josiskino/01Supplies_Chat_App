@@ -39,6 +39,7 @@ class PhotoStack extends StatelessWidget {
     required this.images,
     required this.onTap,
     this.timeLabel,
+    this.timeTrailing,
     this.height = 190,
     this.isUploading = false,
   });
@@ -58,6 +59,7 @@ class PhotoStack extends StatelessWidget {
   /// aux bords entrevus, que seule la mise en page connaît. Posée de l'extérieur,
   /// elle tombait sous le tirage de front, dans la tranche du paquet.
   final String? timeLabel;
+  final Widget? timeTrailing;
 
   /// Le téléversement est en cours : la pile s'assombrit et porte un
   /// indicateur.
@@ -206,7 +208,10 @@ class PhotoStack extends StatelessWidget {
                         _tiltMarginFor(height) +
                         _peekReserve +
                         DesignTokens.spaceS,
-                    child: _TimeBadge(label: timeLabel!),
+                    child: _TimeBadge(
+                      label: timeLabel!,
+                      trailing: timeTrailing,
+                    ),
                   ),
               ],
             ),
@@ -407,7 +412,8 @@ class _PhotoCard extends StatelessWidget {
 /// Le voile sombre est indispensable : une heure blanche sur un ciel clair
 /// disparaît, et sur un bâtiment sombre une heure grise en fait autant.
 class _TimeBadge extends StatelessWidget {
-  const _TimeBadge({required this.label});
+  const _TimeBadge({required this.label, this.trailing});
+  final Widget? trailing;
 
   final String label;
 
@@ -419,11 +425,17 @@ class _TimeBadge extends StatelessWidget {
         color: Colors.black.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.merge(AppleType.caption2)
-            .copyWith(color: Colors.white),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.merge(AppleType.caption2)
+                .copyWith(color: Colors.white),
+          ),
+          ?trailing,
+        ],
       ),
     );
   }

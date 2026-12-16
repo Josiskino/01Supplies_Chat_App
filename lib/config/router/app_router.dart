@@ -15,7 +15,10 @@ import '../../presentation/pages/auth/login_screen.dart';
 import '../../presentation/pages/auth/splash_screen.dart';
 import '../../presentation/pages/call/call_screen.dart';
 import '../../presentation/pages/conversation_detail/conversation_detail_screen.dart';
+import '../../presentation/pages/conversation_detail/forward_messages_screen.dart';
+import '../../presentation/pages/conversation_detail/photo_draft/photo_draft_screen.dart';
 import '../../presentation/pages/settings/settings_screen.dart';
+import '../../presentation/pages/search/search_screen.dart';
 import '../../presentation/widgets/photo/image_viewer_widget.dart';
 
 /// `Listenable` qui réveille GoRouter quand l'état dont dépend le `redirect`
@@ -119,6 +122,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
 
       GoRoute(
+        path: AppUiRoute.search,
+        builder: (_, state) => _ProtectedContent(
+          child: SearchScreen(
+            conversationId: state.uri.queryParameters['thread'],
+            initialFilter:
+                MessageFilter.values
+                    .where((f) => f.name == state.uri.queryParameters['filter'])
+                    .firstOrNull ??
+                MessageFilter.all,
+          ),
+        ),
+      ),
+      GoRoute(
         path: AppUiRoute.settings,
         builder: (context, state) =>
             const _ProtectedContent(child: SettingsScreen()),
@@ -135,9 +151,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             child: ConversationDetailScreen(
               conversationId: state.pathParameters['id'] ?? '',
               contactName: extra?['contactName'] as String?,
+              initialMessageId: extra?['messageId'] as String?,
             ),
           );
         },
+      ),
+
+      GoRoute(
+        path: AppUiRoute.forwardMessages,
+        redirect: (_, state) =>
+            state.extra is ForwardMessagesArgs ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: ForwardMessagesScreen(
+            args: state.extra! as ForwardMessagesArgs,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: AppUiRoute.photoDraft,
+        redirect: (_, state) =>
+            state.extra is List<String> ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: PhotoDraftScreen(paths: state.extra! as List<String>),
+        ),
       ),
 
       // ── Overlay non opaque ──────────────────────────────────────────────

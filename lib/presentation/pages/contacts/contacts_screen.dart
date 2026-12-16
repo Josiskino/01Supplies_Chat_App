@@ -459,13 +459,19 @@ class _KindChip extends StatelessWidget {
     final color = switch (kind) {
       ContactKind.driver => scheme.primary,
       ContactKind.vendor => scheme.tertiary,
-      ContactKind.client => scheme.secondary,
+      ContactKind.client => Color.lerp(
+        scheme.secondary,
+        scheme.onSurface,
+        0.40,
+      )!,
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: DesignTokens.borderRadiusPill,
+        border: Border.all(
+          color: color.withValues(alpha: 0.65),
+          width: DesignTokens.borderWidthThin,
+        ),
       ),
       child: Text(
         label,

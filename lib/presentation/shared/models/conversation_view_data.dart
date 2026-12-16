@@ -83,7 +83,7 @@ class ConversationListItemData {
   /// Un appel manqué s'affiche avec une icône dédiée à la place de l'aperçu.
   final bool isMissedCall;
 
-  /// Human order number shown in parentheses after [name], when known.
+  /// Linked order reference. It is not part of the contact name.
   final String? orderNumber;
 
   /// Who owns the support request, rendered as a discreet pill.

@@ -20,9 +20,16 @@ import '../../../shared/models/conversation_view_data.dart';
 /// durée. Une animation déclenchée par un seuil se désynchroniserait du doigt et
 /// resterait figée à mi-course si l'utilisateur s'arrête entre deux états.
 class PinnedStripHeader extends SliverPersistentHeaderDelegate {
-  const PinnedStripHeader({required this.favorites, required this.background});
+  const PinnedStripHeader({
+    required this.conversations,
+    required this.background,
+    required this.onOpen,
+    required this.onLongPress,
+  });
 
-  final List<WorkspaceFavoriteData> favorites;
+  final List<ConversationListItemData> conversations;
+  final ValueChanged<ConversationListItemData> onOpen;
+  final ValueChanged<ConversationListItemData> onLongPress;
 
   /// Couleur peinte derrière la bande une fois repliée.
   ///
@@ -96,11 +103,7 @@ class PinnedStripHeader extends SliverPersistentHeaderDelegate {
             padding: EdgeInsets.symmetric(vertical: padding),
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
-              // Replié, la pile tient toujours dans la largeur : laisser le
-              // défilement actif y donnerait un rebond dans le vide.
-              physics: t > 0.9
-                  ? const NeverScrollableScrollPhysics()
-                  : const BouncingScrollPhysics(),
+              physics: const BouncingScrollPhysics(),
               clipBehavior: Clip.none,
               padding: const EdgeInsets.symmetric(
                 horizontal: DesignTokens.spaceL,
@@ -111,24 +114,35 @@ class PinnedStripHeader extends SliverPersistentHeaderDelegate {
               // pastille à son abscisse permet au pas de devenir plus petit que
               // la pastille elle-même, ce qui est précisément la pile.
               child: SizedBox(
-                width: math.max(0, favorites.length * step - gap),
+                width: math.max(0, conversations.length * step - gap),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    for (var i = 0; i < favorites.length; i++)
+                    for (var i = 0; i < conversations.length; i++)
                       Positioned(
                         left: i * step,
                         top: 0,
-                        child: _PinnedAvatar(
-                          favorite: favorites[i],
-                          size: avatarSize,
-                          width: itemWidth,
-                          ringWidth: ringWidth,
-                          ringColor: background,
-                          labelOpacity: labelOpacity,
-                          labelHeight: lerpDouble(_labelHeight, 0, t),
-                          labelGap: lerpDouble(_labelGap, 0, t),
-                          theme: theme,
+                        child: Semantics(
+                          button: true,
+                          label: conversations[i].name,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => onOpen(conversations[i]),
+                            onLongPress: () => onLongPress(conversations[i]),
+                            child: ExcludeSemantics(
+                              child: _PinnedAvatar(
+                                conversation: conversations[i],
+                                size: avatarSize,
+                                width: itemWidth,
+                                ringWidth: ringWidth,
+                                ringColor: background,
+                                labelOpacity: labelOpacity,
+                                labelHeight: lerpDouble(_labelHeight, 0, t),
+                                labelGap: lerpDouble(_labelGap, 0, t),
+                                theme: theme,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -145,12 +159,15 @@ class PinnedStripHeader extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant PinnedStripHeader old) =>
-      old.favorites != favorites || old.background != background;
+      old.conversations != conversations ||
+      old.background != background ||
+      old.onOpen != onOpen ||
+      old.onLongPress != onLongPress;
 }
 
 class _PinnedAvatar extends StatelessWidget {
   const _PinnedAvatar({
-    required this.favorite,
+    required this.conversation,
     required this.size,
     required this.width,
     required this.ringWidth,
@@ -161,7 +178,7 @@ class _PinnedAvatar extends StatelessWidget {
     required this.theme,
   });
 
-  final WorkspaceFavoriteData favorite;
+  final ConversationListItemData conversation;
   final double size;
   final double width;
   final double ringWidth;
@@ -188,20 +205,23 @@ class _PinnedAvatar extends StatelessWidget {
             child: Badge(
               // Le compteur disparaît avec les prénoms : sur une pastille de
               // 30 px prise dans une pile, il déborde sur la voisine.
-              isLabelVisible: favorite.badgeCount > 0 && labelOpacity > 0.5,
+              isLabelVisible:
+                  conversation.unreadCount > 0 && labelOpacity > 0.5,
               backgroundColor: theme.colorScheme.primary,
               textColor: theme.colorScheme.onPrimary,
               label: Text(
-                favorite.badgeCount > 9 ? '9+' : '${favorite.badgeCount}',
+                conversation.unreadCount > 9
+                    ? '9+'
+                    : '${conversation.unreadCount}',
                 style: const TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               child: PresenceAvatar(
-                name: favorite.name,
-                avatarUrl: favorite.avatarUrl,
-                presence: favorite.presence,
+                name: conversation.name,
+                avatarUrl: conversation.avatarUrl,
+                presence: conversation.presence,
                 size: size,
               ),
             ),
@@ -215,7 +235,7 @@ class _PinnedAvatar extends StatelessWidget {
                 child: Text(
                   // Prénom seul : un nom complet sous une pastille de 64 px se
                   // tronque systématiquement.
-                  favorite.name.split(' ').first,
+                  conversation.name.split(' ').first,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,

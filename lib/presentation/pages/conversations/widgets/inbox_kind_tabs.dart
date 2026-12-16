@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/utils/localization_helper.dart';
 
 /// Matches the sliding segmented control used by the client app's favorites.
@@ -23,14 +24,18 @@ class InboxKindTabs extends StatelessWidget {
     final theme = Theme.of(context);
     final l10n = LocalizationHelper.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: DesignTokens.spaceL,
+        vertical: DesignTokens.spaceM,
+      ),
       child: SizedBox(
         width: double.infinity,
         child: CupertinoSlidingSegmentedControl<bool>(
           groupValue: supportSelected,
-          backgroundColor: theme.brightness == Brightness.dark
-              ? theme.colorScheme.surfaceContainerHighest
-              : const Color(0xFFECECEC),
+          backgroundColor: DesignTokens.getSubtleBackground(
+            context,
+            opacity: 0.12,
+          ),
           thumbColor: theme.colorScheme.primary,
           padding: const EdgeInsets.all(4),
           onValueChanged: (value) {

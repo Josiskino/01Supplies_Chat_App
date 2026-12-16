@@ -13,12 +13,14 @@ class MessageModel {
     required this.status,
     required this.createdAt,
     this.sender,
+    this.receipts = const [],
     this.replyTo,
     this.replyToMessage,
     this.attachments = const [],
     this.attachmentMediaIds = const [],
     this.attachmentDetails = const [],
     this.reactions = const [],
+    this.isDeleted = false,
   });
 
   final String id;
@@ -29,14 +31,18 @@ class MessageModel {
   final String status;
   final String createdAt;
   final UserModel? sender;
+  final List<MessageReceipt> receipts;
   final String? replyTo;
   final Map<String, dynamic>? replyToMessage;
   final List<String> attachments;
   final List<String> attachmentMediaIds;
   final List<MessageAttachmentEntity> attachmentDetails;
   final List<Map<String, dynamic>> reactions;
+  final bool isDeleted;
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
+    final metadata = json['metadata'];
+    final deletedFor = metadata is Map ? metadata['deletedFor'] : null;
     final rawSender = (json['sender'] as Map?)?.cast<String, dynamic>();
     return MessageModel(
       id: (json['id'] ?? json['_id'] ?? json['messageId'] ?? '').toString(),
@@ -47,12 +53,27 @@ class MessageModel {
       type: (json['type'] ?? 'text').toString(),
       status: (json['status'] ?? 'sent').toString(),
       createdAt: (json['createdAt'] ?? '').toString(),
+      receipts: [
+        if (json['receipts'] case final List items)
+          for (final item in items.whereType<Map>())
+            if (item['userId'] is String && item['userId'] != '')
+              MessageReceipt(
+                userId: item['userId'] as String,
+                deliveredAt: DateTime.tryParse(
+                  item['deliveredAt'].toString(),
+                )?.toLocal(),
+                readAt: DateTime.tryParse(item['readAt'].toString())?.toLocal(),
+              ),
+      ],
       sender: rawSender == null ? null : UserModel.fromJson(rawSender),
       replyTo: (json['replyTo'] ?? json['replyToId'])?.toString(),
       replyToMessage: (json['replyToMessage'] as Map?)?.cast<String, dynamic>(),
       attachments: _parseAttachments(json),
       attachmentMediaIds: _parseAttachmentMediaIds(json),
       attachmentDetails: parseAttachmentDetails(json),
+      isDeleted:
+          json['isDeleted'] == true ||
+          (deletedFor is List && deletedFor.isNotEmpty),
       reactions:
           (json['reactions'] as List?)
               ?.whereType<Map>()
@@ -69,8 +90,18 @@ class MessageModel {
       'conversationId': message.conversationId,
       'senderId': message.senderId,
       'content': message.content,
+      if (message.isDeleted) 'isDeleted': true,
       'type': message.type.wireName,
       'status': message.delivery.wireName,
+      if (message.receipts.isNotEmpty)
+        'receipts': [
+          for (final receipt in message.receipts)
+            {
+              'userId': receipt.userId,
+              'deliveredAt': receipt.deliveredAt?.toUtc().toIso8601String(),
+              'readAt': receipt.readAt?.toUtc().toIso8601String(),
+            },
+        ],
       'createdAt': message.sentAt.toUtc().toIso8601String(),
       if (sender != null)
         'sender': {
@@ -243,7 +274,7 @@ class MessageModel {
     final reply = replyToMessage;
     final replyAuthor = (reply?['sender'] as Map?)?.cast<String, dynamic>();
 
-    return MessageEntity(
+    final message = MessageEntity(
       id: id,
       conversationId: conversationId,
       senderId: senderId,
@@ -252,6 +283,7 @@ class MessageModel {
       delivery: MessageDelivery.fromWire(status),
       sentAt: DateTime.tryParse(createdAt)?.toLocal() ?? DateTime.now(),
       sender: sender?.toEntity(),
+      receipts: receipts,
       replyToId: replyTo ?? reply?['id']?.toString(),
       replyToContent: reply?['content']?.toString(),
       replyToAuthor: replyAuthor == null
@@ -263,5 +295,6 @@ class MessageModel {
       // Une seule réaction est affichée par la bulle : la première posée.
       reaction: reactions.isEmpty ? null : reactions.first['emoji']?.toString(),
     );
+    return isDeleted ? message.asDeleted() : message;
   }
 }

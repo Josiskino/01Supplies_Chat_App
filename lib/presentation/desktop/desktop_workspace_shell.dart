@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -151,8 +152,8 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
           ),
           WorkspaceSectionData(
             id: 'pinned',
-            icon: Iconsax.star,
-            label: 'Épinglées',
+            icon: CupertinoIcons.pin_fill,
+            label: l10n.inboxPinnedSection,
             badgeCount: entries
                 .where((e) => pins.contains(e.conversationId))
                 .length,
@@ -271,6 +272,10 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                           ],
                           selectedId: active?.conversationId,
                           onSelected: _select,
+                          pinnedIds: pins,
+                          onTogglePin: (id) => ref
+                              .read(pinnedConversationsProvider.notifier)
+                              .toggle(id),
                           statusFilterLabel: sections
                               .firstWhere(
                                 (s) => s.id == _sectionId,

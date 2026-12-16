@@ -58,6 +58,8 @@
 	<string>01 Chat utilise l’appareil photo pour envoyer une photo dans la conversation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>01 Chat utilise votre position uniquement lorsque vous choisissez de la partager dans une conversation.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>01 Chat transcrit les notes vocales sur cet appareil uniquement lorsque vous le demandez.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>01 Chat utilise le micro pour enregistrer vos notes vocales.</string>
 	<key>UILaunchStoryboardName</key>

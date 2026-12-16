@@ -1,3 +1,5 @@
+import 'package:flutter/cupertino.dart'
+    show CupertinoIcons, CupertinoSlidingSegmentedControl;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +26,8 @@ import 'package:supplies_chat_app/domain/entity/messaging/support_ticket_entity.
 import 'package:supplies_chat_app/domain/repository/messaging/message_repository.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/conversations_screen.dart';
+import 'package:supplies_chat_app/presentation/pages/conversations/widgets/conversation_row.dart';
+import 'package:supplies_chat_app/presentation/widgets/search/custom_search_bar.dart';
 
 import '../../core/messaging/thread_reliability_test.dart' as thread_fixtures;
 import '../../helpers/test_environment.dart';
@@ -129,6 +133,102 @@ class _CurrentLocation extends CurrentLocationService {
 void main() {
   setUpAll(setUpTestEnvironment);
 
+  testWidgets(
+    'pins survive restart and shortcuts open the correct conversation',
+    (tester) async {
+      tester.view.physicalSize = const Size(402, 874);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      Future<GoRouter> launchInbox() async {
+        await tester.pumpWidget(const SizedBox.shrink());
+        final router = GoRouter(
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => const ConversationsScreen()),
+            GoRoute(
+              path: AppUiRoute.conversationDetail,
+              builder: (_, state) =>
+                  Scaffold(body: Text(state.pathParameters['id']!)),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appPlatformProvider.overrideWithValue(AppPlatform.android),
+              currentUserIdProvider.overrideWithValue('me'),
+              supportQueueProvider.overrideWith(() => _Queue([])),
+            ],
+            child: MaterialApp.router(
+              routerConfig: router,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              locale: const Locale('fr'),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(disableAnimations: true),
+                child: child!,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return router;
+      }
+
+      Iterable<String> rowIds() => tester
+          .widgetList<ConversationRow>(find.byType(ConversationRow))
+          .map((row) => row.data.id);
+      final shortcut = find.descendant(
+        of: find.byType(SliverPersistentHeader),
+        matching: find.text('Nora'),
+      );
+
+      await launchInbox();
+      expect(rowIds(), ['order', 'express']);
+      await tester.longPress(find.text('Nora'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.pin_fill), findsOneWidget);
+      await tester.tap(find.text('Épingler'));
+      await tester.pumpAndSettle();
+      expect(rowIds(), ['express', 'order']);
+      expect(find.byIcon(CupertinoIcons.pin_fill), findsOneWidget);
+      expect(shortcut, findsOneWidget);
+
+      await tester.enterText(find.byType(TextField), 'Ama');
+      await tester.pumpAndSettle();
+      expect(shortcut, findsNothing);
+      expect(rowIds(), ['order']);
+      await tester.enterText(find.byType(TextField), '');
+      await tester.pumpAndSettle();
+      expect(shortcut, findsOneWidget);
+
+      await tester.tap(find.text('Direct'));
+      await tester.pumpAndSettle();
+      expect(shortcut, findsNothing);
+      expect(find.byIcon(CupertinoIcons.pin_fill), findsNothing);
+
+      final router = await launchInbox();
+      expect(rowIds(), ['express', 'order']);
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      expect(find.text('express'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+
+      await tester.longPress(shortcut);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(CupertinoIcons.pin_slash), findsOneWidget);
+      await tester.tap(find.text('Désépingler'));
+      await tester.pumpAndSettle();
+      expect(shortcut, findsNothing);
+      expect(rowIds(), ['order', 'express']);
+      await launchInbox();
+      expect(find.byIcon(CupertinoIcons.pin_fill), findsNothing);
+      expect(shortcut, findsNothing);
+    },
+  );
+
   for (final platform in [AppPlatform.android, AppPlatform.ios]) {
     testWidgets('${platform.name} routes a client ticket through Direct', (
       tester,
@@ -172,7 +272,8 @@ void main() {
                     throw UnsupportedError('No disk in widget test'),
               ),
             ),
-            typingUsersProvider('client').overrideWith((_) => Stream.value({})),
+            for (final id in ['client', 'order', 'express', 'dm'])
+              typingUsersProvider(id).overrideWith((_) => Stream.value({})),
             conversationPresenceProvider(
               'client',
             ).overrideWith((_) => Stream.value({})),
@@ -190,6 +291,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final tabs = find.byType(CupertinoSlidingSegmentedControl<bool>);
+      expect(
+        tester.getTopLeft(find.byType(CustomSearchBar)).dy -
+            tester.getBottomLeft(tabs).dy,
+        12,
+      );
       expect(find.text('Ama'), findsOneWidget);
       expect(find.text('Nora'), findsOneWidget);
       expect(find.text('Kofi'), findsNothing);

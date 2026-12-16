@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supplies_chat_app/config/theme/app_colors.dart';
+import 'package:supplies_chat_app/config/theme/design_tokens.dart';
 import 'package:supplies_chat_app/core/abstract/failure.dart';
 import 'package:supplies_chat_app/core/constants/app_ui_route.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
@@ -64,6 +66,7 @@ const _vendor = DirectoryContactEntity(
 Future<GoRouter> _pump(
   WidgetTester tester, {
   required DirectorySourcesState sources,
+  ThemeData? theme,
 }) async {
   tester.view.physicalSize = const Size(402, 874);
   tester.view.devicePixelRatio = 1;
@@ -87,6 +90,7 @@ Future<GoRouter> _pump(
       ],
       child: MaterialApp.router(
         routerConfig: router,
+        theme: theme,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('fr'),
@@ -111,6 +115,59 @@ void main() {
     ),
     DirectorySource.stores: DirectorySourceState(hasData: true),
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'role labels have thin rectangular outlines and a muted client orange (dark: $dark)',
+      (tester) async {
+        final background = dark
+            ? AppColors.backgroundColorDark
+            : AppColors.backgroundColorLight;
+        final scheme = dark
+            ? const ColorScheme.dark(
+                secondary: AppColors.secondaryColorDark,
+                onSurface: AppColors.onSurfaceColorDark,
+              )
+            : const ColorScheme.light(
+                secondary: AppColors.secondaryColorLight,
+                onSurface: AppColors.onSurfaceColorLight,
+              );
+        await _pump(
+          tester,
+          sources: loaded,
+          theme: ThemeData(
+            colorScheme: scheme,
+            scaffoldBackgroundColor: background,
+          ),
+        );
+
+        for (final label in ['Client', 'Livreur', 'Vendeur']) {
+          final element = tester.element(find.text(label));
+          final decoration =
+              element.findAncestorWidgetOfExactType<DecoratedBox>()!.decoration
+                  as BoxDecoration;
+          expect(decoration.shape, BoxShape.rectangle);
+          expect(
+            decoration.borderRadius ?? BorderRadius.zero,
+            BorderRadius.zero,
+          );
+          expect(decoration.border?.top.width, DesignTokens.borderWidthThin);
+          expect(decoration.border?.top.color.a, greaterThan(0));
+        }
+
+        final color = tester.widget<Text>(find.text('Client')).style!.color!;
+        expect(color.r, greaterThan(color.g));
+        expect(color.g, greaterThan(color.b));
+        expect(
+          color.r - color.b,
+          lessThan(scheme.secondary.r - scheme.secondary.b),
+        );
+        final ink = color.computeLuminance() + 0.05;
+        final paper = background.computeLuminance() + 0.05;
+        expect(dark ? ink / paper : paper / ink, greaterThanOrEqualTo(4.5));
+      },
+    );
+  }
 
   testWidgets('lists every source with role chips, filters and searches', (
     tester,

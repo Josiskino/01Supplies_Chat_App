@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +90,30 @@ void main() {
     await tester.pump();
     await tester.pump();
   }
+
+  testWidgets('right click toggles the pin without opening the conversation', (
+    tester,
+  ) async {
+    await pump(tester, entries);
+    Iterable<String> rowIds() => tester
+        .widget<ConversationListPanel>(find.byType(ConversationListPanel))
+        .conversations
+        .map((row) => row.id);
+    for (final action in ['Désépingler', 'Épingler']) {
+      await tester.tap(
+        find.text('Real Driver').first,
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action));
+      await tester.pumpAndSettle();
+      expect(
+        rowIds(),
+        action == 'Désépingler' ? ['new', 'old'] : ['old', 'new'],
+      );
+      expect(find.byType(ConversationDetailScreen), findsNothing);
+    }
+  });
 
   testWidgets(
     'desktop uses real queue, pins, shared thread and truthful profile',
