@@ -493,6 +493,8 @@
   "chatShowMore": "Voir plus",
   "chatShowLess": "Voir moins",
   "chatGoogleMaps": "Google Maps",
+  "chatPhoneWhatsApp": "WhatsApp",
+  "chatPhoneDialer": "Téléphone",
   "chatLinkOpenFailed": "Impossible d’ouvrir ce lien.",
   "chatAttachChooseImages": "Choisir des images",
   "chatAttachChooseDocument": "Choisir un document",

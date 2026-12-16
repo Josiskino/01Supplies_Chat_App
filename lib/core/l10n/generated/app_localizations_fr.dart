@@ -1116,6 +1116,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get chatGoogleMaps => 'Google Maps';
 
   @override
+  String get chatPhoneWhatsApp => 'WhatsApp';
+
+  @override
+  String get chatPhoneDialer => 'Téléphone';
+
+  @override
   String get chatLinkOpenFailed => 'Impossible d’ouvrir ce lien.';
 
   @override

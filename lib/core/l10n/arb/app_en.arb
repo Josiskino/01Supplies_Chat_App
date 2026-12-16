@@ -414,6 +414,8 @@
   "chatShowMore": "Show more",
   "chatShowLess": "Show less",
   "chatGoogleMaps": "Google Maps",
+  "chatPhoneWhatsApp": "WhatsApp",
+  "chatPhoneDialer": "Phone",
   "chatLinkOpenFailed": "Could not open this link.",
   "chatAttachChooseImages": "Choose images",
   "chatAttachChooseDocument": "Choose a document",

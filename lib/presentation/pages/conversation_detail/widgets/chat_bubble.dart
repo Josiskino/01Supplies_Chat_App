@@ -7,12 +7,14 @@ import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/l10n/generated/app_localizations.dart';
 import '../../../../core/utils/chat_link.dart';
+import '../../../../core/utils/chat_message_links.dart';
 import '../../../../core/utils/chat_location_message.dart';
 import '../../../widgets/chat/chat_location_widgets.dart';
 import '../../../desktop/widgets/presence_avatar.dart';
 import '../../../widgets/profile_photo/tappable_avatar.dart';
 import '../../../shared/models/conversation_view_data.dart';
 import 'chat_link_preview.dart';
+import 'chat_phone_actions.dart';
 import 'document_tile.dart';
 import 'photo_stack.dart';
 import 'sticky_date_list.dart';
@@ -809,7 +811,8 @@ class _TextWithTimeState extends State<_TextWithTime> {
       _anchorTop = false;
     }
     if (oldWidget.text != widget.text ||
-        oldWidget.linkColor != widget.linkColor) {
+        oldWidget.linkColor != widget.linkColor ||
+        oldWidget.isPreview != widget.isPreview) {
       _parse();
     }
   }
@@ -859,12 +862,17 @@ class _TextWithTimeState extends State<_TextWithTime> {
     }
 
     var start = 0;
-    for (final match in widget.links) {
+    final links = widget.isPreview
+        ? widget.links
+        : ChatMessageLinks.inline(text, widget.links);
+    for (final match in links) {
       if (match.start > start) {
         addFormatted(text.substring(start, match.start));
       }
       final recognizer = TapGestureRecognizer()
-        ..onTap = () => openChatLink(context, match.uri);
+        ..onTap = () => match.uri.isScheme('tel')
+            ? showChatPhoneActions(context, match.label, match.uri)
+            : openChatLink(context, match.uri);
       _recognizers.add(recognizer);
       spans.add(
         TextSpan(

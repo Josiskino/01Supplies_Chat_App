@@ -81,6 +81,7 @@ dependencies:
   flutter_animate: ^4.5.2
   flutter_native_splash: ^2.4.7
   # Ouvre les liens reçus dans un message (et les liens des écrans de réglages).
+  phone_numbers_parser: ^9.0.29
   url_launcher: ^6.3.2
 
   # ── Desktop : taille et titre de la fenêtre (Windows / macOS) ─────────────

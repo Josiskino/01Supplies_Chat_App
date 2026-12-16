@@ -2126,6 +2126,18 @@ abstract class AppLocalizations {
   /// **'Google Maps'**
   String get chatGoogleMaps;
 
+  /// No description provided for @chatPhoneWhatsApp.
+  ///
+  /// In fr, this message translates to:
+  /// **'WhatsApp'**
+  String get chatPhoneWhatsApp;
+
+  /// No description provided for @chatPhoneDialer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Téléphone'**
+  String get chatPhoneDialer;
+
   /// No description provided for @chatLinkOpenFailed.
   ///
   /// In fr, this message translates to:
