@@ -25,6 +25,8 @@ void main() {
     WidgetTester tester,
     String text, {
     bool mine = false,
+    bool dark = false,
+    double scale = 1,
   }) async {
     final router = GoRouter(
       routes: [
@@ -54,6 +56,13 @@ void main() {
     await tester.pumpWidget(
       MaterialApp.router(
         routerConfig: router,
+        theme: dark ? ThemeData.dark() : ThemeData.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(scale)),
+          child: child!,
+        ),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('fr'),
@@ -268,4 +277,50 @@ void main() {
       ]);
     },
   );
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'phone actions use distinct icons in stacked rows on a narrow ${dark ? "dark" : "light"} screen',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 568);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        await showMessage(tester, '+228 90 12 34 56', dark: dark, scale: 1.6);
+        (links(tester).single.recognizer! as TapGestureRecognizer).onTap!();
+        await tester.pumpAndSettle();
+        final rows = find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byType(ListTile),
+        );
+        expect(rows, findsNWidgets(2));
+        final logo = tester.widget<ImageIcon>(
+          find.descendant(of: rows.first, matching: find.byType(ImageIcon)),
+        );
+        expect(logo.color!.g, greaterThan(logo.color!.b));
+        final phone = tester.widget<Icon>(
+          find.descendant(
+            of: rows.last,
+            matching: find.byIcon(Icons.phone_rounded),
+          ),
+        );
+        expect(phone.color!.b, greaterThan(phone.color!.g));
+        expect(
+          tester.getTopLeft(rows.last).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(rows.first).dy),
+        );
+        for (final row in [rows.first, rows.last]) {
+          expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
+        }
+        expect(
+          tester.getTopLeft(find.text('WhatsApp')).dx,
+          closeTo(tester.getTopLeft(find.text('Téléphone')).dx, 1),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Téléphone'));
+        await tester.pumpAndSettle();
+        expect(opened, ['tel:+22890123456']);
+      },
+    );
+  }
 }
