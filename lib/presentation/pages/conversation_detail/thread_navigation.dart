@@ -420,7 +420,8 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
         bottom: 12,
         child: Material(
           shape: const CircleBorder(),
-          color: Theme.of(context).colorScheme.surface,
+          color: Theme.of(context).colorScheme.surface.withValues(alpha: .72),
+          surfaceTintColor: Colors.transparent,
           elevation: 2,
           shadowColor: Colors.black.withValues(alpha: .18),
           child: Badge(

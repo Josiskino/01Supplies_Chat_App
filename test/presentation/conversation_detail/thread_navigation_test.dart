@@ -231,7 +231,23 @@ void main() {
         find.descendant(of: find.byType(Badge), matching: find.text('1')),
         findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Aller au dernier message'));
+      final jump = find.byTooltip('Aller au dernier message');
+      final background = tester.widget<Material>(
+        find
+            .ancestor(
+              of: jump,
+              matching: find.byWidgetPredicate(
+                (widget) => widget is Material && widget.shape is CircleBorder,
+              ),
+            )
+            .first,
+      );
+      expect(background.color!.a, inInclusiveRange(.65, .8));
+      final badge = tester.widget<Badge>(
+        find.ancestor(of: jump, matching: find.byType(Badge)),
+      );
+      expect(badge.backgroundColor!.a, 1);
+      await tester.tap(jump);
       await tester.pumpAndSettle();
       expect(bubble(89).hitTestable(), findsOneWidget);
       expect(history.reads, greaterThan(0));
