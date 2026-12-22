@@ -54,6 +54,8 @@
 	     système** au moment de la demande, sans message d'erreur exploitable. -->
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>01 Chat accède à vos photos pour les joindre à vos messages.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>01 Chat enregistre dans vos photos les images et vidéos reçues que vous téléchargez.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>01 Chat utilise l’appareil photo pour envoyer une photo dans la conversation.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

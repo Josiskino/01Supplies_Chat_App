@@ -324,8 +324,20 @@
   "supportCaseAdmin": "Administration",
   "supportCaseSupport": "Support",
   "supportCaseSuperAdmin": "Super-administration",
-  "@supportCaseChangeBody": {"placeholders": {"status": {"type": "String"}}},
-  "@supportCaseAssignBody": {"placeholders": {"name": {"type": "String"}}},
+  "@supportCaseChangeBody": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@supportCaseAssignBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "inboxToolsAll": "Toutes",
   "inboxToolsUnread": "Non lues",
   "inboxToolsUnclaimed": "Non assignées",
@@ -354,10 +366,33 @@
   "inboxToolsDraft": "Brouillon",
   "inboxToolsTyping": "écrit…",
   "inboxToolsSaveFailed": "Impossible d’enregistrer cette modification sur cet appareil.",
+  "inboxToolsArchivedCount": "{count, plural, =1{Discussion archivée} other{{count} discussions archivées}}",
+  "@inboxToolsArchivedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inboxToolsUnarchivedCount": "{count, plural, =1{Discussion désarchivée} other{{count} discussions désarchivées}}",
+  "@inboxToolsUnarchivedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "inboxToolsUndo": "Annuler",
   "inboxToolsReadFailed": "Certaines discussions n’ont pas pu être marquées comme lues. Réessaie.",
   "inboxToolsSearch": "Rechercher dans tous les messages",
   "inboxToolsUnavailable": "Discussions indisponibles",
-  "@inboxToolsSelection": {"placeholders": {"count": {"type": "int"}}},
+  "@inboxToolsSelection": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "inboxPin": "Épingler",
   "inboxUnpin": "Désépingler",
   "inboxPinnedConversation": "Discussion épinglée",
@@ -524,6 +559,11 @@
   "chatDocumentNoViewer": "Aucune application ne peut ouvrir ce fichier.",
   "chatDocumentStorageFailed": "Impossible d’enregistrer le fichier sur cet appareil.",
   "chatDocumentSaved": "Copie enregistrée.",
+  "chatMediaSavedToGallery": "Enregistré dans vos photos.",
+  "chatGalleryDenied": "Autorisez 01 Chat à ajouter des photos dans les Réglages, puis réessayez.",
+  "chatImageSave": "Télécharger l’image",
+  "chatImageRetry": "Télécharger",
+  "settingsAutoSavePhotos": "Enregistrer les photos reçues",
   "profilePhotoViewLabel": "Voir la photo de profil de {name}",
   "@profilePhotoViewLabel": {
     "placeholders": {
@@ -775,5 +815,23 @@
         "type": "int"
       }
     }
+  },
+  "reactionsNoRecent": "Aucun emoji récent",
+  "reactionsSearch": "Rechercher un emoji",
+  "mediaTitle": "Tous les médias",
+  "mediaRecent": "Récents",
+  "mediaLastWeek": "La semaine dernière",
+  "mediaThisMonth": "Ce mois-ci",
+  "mediaFilterAll": "Médias",
+  "mediaFilterDocs": "Docs",
+  "mediaEmpty": "Rien n’a encore été partagé dans cette discussion.",
+  "mediaLoadOlder": "Charger les plus anciens",
+  "contactInfoTitle": "Infos du contact",
+  "contactCall": "Appel",
+  "chatPhotoDeleteText": "Supprimer le texte",
+  "avatarCardMessage": "Envoyer un message",
+  "chatTypingLabel": "En train d’écrire…",
+  "@chatTypingLabel": {
+    "description": "Spoken label of the bubble shown while the other side types."
   }
 }

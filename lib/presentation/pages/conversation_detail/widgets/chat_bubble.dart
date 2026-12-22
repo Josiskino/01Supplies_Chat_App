@@ -19,6 +19,7 @@ import 'document_tile.dart';
 import 'photo_stack.dart';
 import 'sticky_date_list.dart';
 import 'voice_note_bubble.dart';
+import 'widest_column.dart';
 
 /// Bulle de message, présentation mobile.
 ///
@@ -46,6 +47,7 @@ class ChatBubble extends StatelessWidget {
     this.resolveVoiceSource,
     this.onTapQuote,
     this.onOpenGallery,
+    this.onRetryImages,
     this.onOpenDocument,
     this.onSaveDocument,
     this.onOpenLocation,
@@ -81,6 +83,9 @@ class ChatBubble extends StatelessWidget {
 
   /// Appelé au tap sur un lot de photos, avec toutes les images du message.
   final ValueChanged<List<String>>? onOpenGallery;
+
+  /// Renews the links of this message's pictures before they load again.
+  final Future<void> Function()? onRetryImages;
 
   /// Downloads and opens a document attached to the message.
   final DocumentAction? onOpenDocument;
@@ -307,6 +312,7 @@ class ChatBubble extends StatelessWidget {
                                   ),
                             onTap: () =>
                                 onOpenGallery?.call(message.attachments),
+                            onRetry: onRetryImages,
                           ),
                         ),
                       if (hasBubble)
@@ -325,9 +331,10 @@ class ChatBubble extends StatelessWidget {
                             color: background,
                             borderRadius: radius,
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
+                          // As wide as its widest part, so that the time
+                          // and receipt reach the bottom-right corner even
+                          // under a wider quote or link preview.
+                          child: WidestColumn(
                             children: [
                               if (message.replyTo != null)
                                 Padding(
@@ -575,7 +582,46 @@ class _ReactionChipState extends State<_ReactionChip>
   }
 }
 
-/// Trois points animés, pour signaler une saisie en cours.
+/// The other side's bubble while they type: three bouncing dots, faded in.
+class TypingBubble extends StatelessWidget {
+  const TypingBubble({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 8 * (1 - t)),
+          child: child,
+        ),
+      ),
+      child: Semantics(
+        container: true,
+        label: AppLocalizations.of(context)?.chatTypingLabel,
+        liveRegion: true,
+        child: const ChatBubble(
+          message: ChatMessageData(
+            id: 'typing',
+            text: '',
+            timeLabel: '',
+            isMine: false,
+            isTyping: true,
+          ),
+          isFirstOfGroup: true,
+          isLastOfGroup: true,
+          avatarTappable: false,
+        ),
+      ),
+    );
+  }
+}
+
+/// Three dots bouncing one after the other, as a native messenger shows a
+/// reply being typed.
 class TypingDots extends StatefulWidget {
   const TypingDots({super.key});
 
@@ -598,29 +644,34 @@ class _TypingDotsState extends State<TypingDots>
 
   @override
   Widget build(BuildContext context) {
-    final color = DesignTokens.getTextColorWithOpacity(context, 0.45);
+    final color = DesignTokens.getTextColorWithOpacity(context, 0.5);
 
     return SizedBox(
-      width: 34,
-      height: 14,
+      width: 36,
+      height: 18,
       child: AnimatedBuilder(
         animation: _controller,
         builder: (context, _) {
           return Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: List.generate(3, (index) {
-              // Chaque point est décalé d'un tiers de cycle : l'onde se lit de
-              // gauche à droite.
-              final phase = (_controller.value - index * 0.2) % 1.0;
-              final scale = 0.6 + 0.4 * (1 - (phase * 2 - 1).abs());
-              return Transform.scale(
-                scale: scale,
-                child: Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: color,
+              // Each dot starts a sixth of a cycle after the previous one, so
+              // the wave reads from left to right; it then rests.
+              final phase = (_controller.value - index * 0.16) % 1.0;
+              final lift = phase < .5
+                  ? Curves.easeInOut.transform(1 - (phase * 4 - 1).abs())
+                  : 0.0;
+              return Transform.translate(
+                offset: Offset(0, -5 * lift),
+                child: Opacity(
+                  opacity: 0.45 + 0.55 * lift,
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: color,
+                    ),
                   ),
                 ),
               );

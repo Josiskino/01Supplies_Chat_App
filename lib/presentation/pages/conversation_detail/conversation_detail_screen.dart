@@ -26,6 +26,7 @@ import '../../../core/utils/localization_helper.dart';
 import '../../../core/utils/video_attachment_policy.dart';
 import '../../../core/utils/refresh_gate.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
+import '../../../core/providers/media/received_photo_saver.dart';
 import '../../../core/providers/messaging/draft_provider.dart';
 import '../../../core/providers/auth/auth_provider.dart';
 import '../../../core/services/message_events_service.dart';
@@ -42,6 +43,9 @@ import '../../widgets/section_app_bar_title.dart';
 import '../../shared/fixtures/conversation_fixtures.dart';
 import '../../shared/models/conversation_view_data.dart';
 import 'forward_messages_screen.dart';
+import 'contact_info_screen.dart';
+import 'message_info_screen.dart';
+import 'thread_media.dart';
 import 'thread_header_name.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/conversation_online_status.dart';
@@ -62,7 +66,6 @@ import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import 'widgets/private_note_sheet.dart';
 import 'widgets/thread_reminder.dart';
 import 'widgets/support_ticket_sheet.dart';
-import 'widgets/thread_options_sheet.dart';
 
 part 'thread_navigation.dart';
 
@@ -79,11 +82,17 @@ class ConversationDetailScreen extends ConsumerStatefulWidget {
     this.initialMessageId,
     this.embedded = false,
     this.onBack,
+    this.onOpenConversation,
   });
 
   final String conversationId;
   final bool embedded;
   final VoidCallback? onBack;
+
+  /// Opens another conversation in place of this one, for a host that does
+  /// not navigate through routes (the desktop workspace). When `null`, the
+  /// screen replaces its own route.
+  final void Function(String conversationId, String name)? onOpenConversation;
 
   /// Passé par la liste pour afficher le bon nom dès le premier frame, sans
   /// attendre une résolution asynchrone.
@@ -191,6 +200,31 @@ class _ConversationDetailScreenState
       _reachedLatest = true;
       unawaited(
         ref.read(threadProvider(widget.conversationId).notifier).markRead(),
+      );
+    });
+  }
+
+  String? _autoSaveFingerprint;
+
+  /// Hands the thread's received pictures to the gallery saver, once per
+  /// change of the loaded messages.
+  void _scheduleAutoSave(List<MessageEntity> source, String owner) {
+    final fingerprint =
+        '$owner:${source.length}:${source.lastOrNull?.id}:'
+        '${source.firstOrNull?.id}';
+    if (fingerprint == _autoSaveFingerprint) return;
+    _autoSaveFingerprint = fingerprint;
+    final thread = ref.read(threadProvider(widget.conversationId).notifier);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(currentUserIdProvider) != owner) return;
+      unawaited(
+        ref
+            .read(receivedPhotoSaverProvider)
+            .consider(
+              source,
+              owner: owner,
+              renewUrl: thread.refreshAttachmentUrl,
+            ),
       );
     });
   }
@@ -463,6 +497,7 @@ class _ConversationDetailScreenState
       DocumentFailureKind.expired => l10n.chatDocumentExpired,
       DocumentFailureKind.noViewer => l10n.chatDocumentNoViewer,
       DocumentFailureKind.storage => l10n.chatDocumentStorageFailed,
+      DocumentFailureKind.galleryDenied => l10n.chatGalleryDenied,
     };
   }
 
@@ -505,7 +540,9 @@ class _ConversationDetailScreenState
     }
   }
 
-  /// Desktop: downloads a document then asks where to save a copy.
+  /// Downloads a document, then keeps a copy outside the app: a save dialog
+  /// on desktop, the photo library for pictures and videos on mobile, the
+  /// share sheet for other files on mobile.
   Future<bool> _saveDocument(
     ChatDocumentData document,
     ValueChanged<double> onProgress,
@@ -513,10 +550,27 @@ class _ConversationDetailScreenState
     final l10n = LocalizationHelper.of(context);
     try {
       final file = await _obtainDocument(document, onProgress);
-      final saved = await ref
+      if (!mounted) return false;
+      final box = context.findRenderObject();
+      final kept = await ref
           .read(documentFileServiceProvider)
-          .saveCopy(file, suggestedName: document.name);
-      if (saved != null) _notify(l10n.chatDocumentSaved, isError: false);
+          .keep(
+            file,
+            name: document.name,
+            mimeType:
+                document.mimeType ?? (document.isVideo ? 'video/mp4' : null),
+            origin: box is RenderBox && box.hasSize
+                ? box.localToGlobal(Offset.zero) & box.size
+                : null,
+          );
+      switch (kept) {
+        case KeptFile.saved:
+          _notify(l10n.chatDocumentSaved, isError: false);
+        case KeptFile.savedToGallery:
+          _notify(l10n.chatMediaSavedToGallery, isError: false);
+        case KeptFile.shared || KeptFile.cancelled:
+          break;
+      }
       return true;
     } catch (e) {
       _notify(_documentFailureMessage(e));
@@ -542,18 +596,20 @@ class _ConversationDetailScreenState
     unawaited(_events.setTyping(widget.conversationId, isTyping: active));
   }
 
+  /// Hands the text to the thread's outbox and returns at once.
+  ///
+  /// The composer clears immediately and the message shows as pending; a
+  /// failure is reported on the bubble itself, with a retry.
   Future<bool> _send(String text) async {
     final reply = _replyTo;
-    setState(() => _replyTo = null);
-
-    final sent = await ref
+    final queued = ref
         .read(threadProvider(widget.conversationId).notifier)
-        .send(text, replyTo: reply?.messageId);
-
-    if (!mounted || sent) return sent;
-    // L'envoi a échoué : la citation est rendue à l'utilisateur plutôt que
-    // perdue, et le message reste dans le champ de saisie.
-    if (_replyTo == null) setState(() => _replyTo = reply);
+        .enqueueText(text, replyTo: reply?.messageId);
+    if (!mounted) return queued;
+    if (queued) {
+      setState(() => _replyTo = null);
+      return true;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Message non envoyé. Réessayez.')),
     );
@@ -752,76 +808,112 @@ class _ConversationDetailScreenState
     );
   }
 
-  Future<void> _options(
-    ConversationListEntry? entry, {
-    bool profile = false,
-  }) async {
+  /// Opens the contact screen, then does what it was closed for.
+  Future<void> _profile(ConversationListEntry? entry) async {
     FocusScope.of(context).unfocus();
     final owner = ref.read(currentUserIdProvider);
     final id = widget.conversationId;
-    final l = LocalizationHelper.of(context);
-    final name = _conversation.name;
-    final choice = await showModalBottomSheet<Object>(
-      context: context,
-      useSafeArea: true,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
-        ),
-        child: ThreadOptionsSheet(
-          name: name,
-          id: id,
-          entry: entry,
-          profile: profile,
-          allowReminders: Platform.isAndroid || Platform.isIOS,
-        ),
+    final outcome = await context.push<ContactInfoOutcome>(
+      AppUiRoute.contactInfo,
+      extra: ContactInfoArgs(
+        conversationId: id,
+        name: _conversation.name,
+        entry: entry,
+        allowReminders: Platform.isAndroid || Platform.isIOS,
       ),
     );
     if (!mounted ||
-        choice == null ||
+        outcome == null ||
         ref.read(currentUserIdProvider) != owner ||
         widget.conversationId != id) {
       return;
     }
-    if (choice is ConversationListEntry) {
-      _openTicket(choice);
-      return;
+    switch (outcome) {
+      case ContactInfoSearch(:final filter):
+        return _find(filter);
+      case ContactInfoJump(:final messageId):
+        return _scrollToMessage(messageId);
     }
-    switch (choice as ThreadOption) {
-      case ThreadOption.profile:
-        return _options(entry, profile: true);
-      case ThreadOption.search:
-        return _find();
-      case ThreadOption.media:
-        return _find(MessageFilter.media);
-      case ThreadOption.stars:
-        return _find(MessageFilter.stars);
-      case ThreadOption.refresh:
-        return _refreshThread();
-      case ThreadOption.mute:
-        final mute = !ref.read(inboxToolsProvider).muted.contains(id);
-        final ok = await ref.read(inboxToolsProvider.notifier).setMuted([
-          id,
-        ], mute);
-        if (mounted && !ok) _notify(l.threadToolsSaveFailed);
-      case ThreadOption.ticket:
-        if (entry != null) _openTicket(entry);
-      case ThreadOption.note:
-        if (owner == null) return;
-        await showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          showDragHandle: true,
-          builder: (_) => PrivateNoteSheet(owner: owner, thread: id),
+  }
+
+  /// Opens the shared media of the thread, and scrolls to the message of the
+  /// item chosen there.
+  Future<void> _media() async {
+    final id = widget.conversationId;
+    final messageId = await context.push<String>(
+      AppUiRoute.threadMedia,
+      extra: ThreadMediaArgs(conversationId: id),
+    );
+    if (mounted && messageId != null && widget.conversationId == id) {
+      await _scrollToMessage(messageId);
+    }
+  }
+
+  /// The overflow menu of the header, laid over its button.
+  void _more(BuildContext anchor, ConversationListEntry? entry) {
+    FocusScope.of(context).unfocus();
+    final l = LocalizationHelper.of(context);
+    final id = widget.conversationId;
+    final owner = ref.read(currentUserIdProvider);
+    final muted = ref.read(inboxToolsProvider).muted.contains(id);
+    final mobile = Platform.isAndroid || Platform.isIOS;
+    ref
+        .read(platformUiProvider)
+        .overlays
+        .anchoredMenu(
+          anchor: anchor,
+          actions: [
+            PlatformMenuAction(
+              label: l.threadToolsProfile,
+              onPressed: () => _profile(entry),
+            ),
+            PlatformMenuAction(label: l.threadToolsFind, onPressed: _find),
+            PlatformMenuAction(label: l.threadToolsMedia, onPressed: _media),
+            PlatformMenuAction(
+              label: l.threadToolsFavorites,
+              onPressed: () => _find(MessageFilter.stars),
+            ),
+            if (owner != null)
+              PlatformMenuAction(
+                label: muted ? l.threadToolsUnmute : l.threadToolsMute,
+                onPressed: () async {
+                  final ok = await ref
+                      .read(inboxToolsProvider.notifier)
+                      .setMuted([id], !muted);
+                  if (mounted && !ok) _notify(l.threadToolsSaveFailed);
+                },
+              ),
+            if (owner != null)
+              PlatformMenuAction(
+                label: l.threadToolsNote,
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  useSafeArea: true,
+                  showDragHandle: true,
+                  builder: (_) => PrivateNoteSheet(owner: owner, thread: id),
+                ),
+              ),
+            if (owner != null && mobile)
+              PlatformMenuAction(
+                label: l.threadToolsReminder,
+                onPressed: () => showThreadReminder(
+                  context,
+                  owner: owner,
+                  conversationId: id,
+                ),
+              ),
+            if (entry?.ticketId != null)
+              PlatformMenuAction(
+                label: l.threadToolsTicket,
+                onPressed: () => _openTicket(entry!),
+              ),
+            PlatformMenuAction(
+              label: l.threadToolsRefresh,
+              onPressed: _refreshThread,
+            ),
+          ],
         );
-      case ThreadOption.reminder:
-        if (owner != null) {
-          await showThreadReminder(context, owner: owner, conversationId: id);
-        }
-    }
   }
 
   void _openTicket(ConversationListEntry entry) {
@@ -845,7 +937,7 @@ class _ConversationDetailScreenState
   void _clearSelection() => setState(_selectedMessageIds.clear);
 
   Future<void> _forwardSelected(List<MessageEntity> messages) async {
-    final forwarded = await context.push<bool>(
+    final forwarded = await context.push<ForwardOutcome>(
       AppUiRoute.forwardMessages,
       extra: ForwardMessagesArgs(
         sourceConversationId: widget.conversationId,
@@ -855,12 +947,25 @@ class _ConversationDetailScreenState
         },
       ),
     );
-    if (mounted && forwarded == true) {
-      _notify(
-        LocalizationHelper.of(context).chatForwardConfirmed,
-        isError: false,
-      );
+    if (!mounted || forwarded == null) return;
+    _notify(
+      LocalizationHelper.of(context).chatForwardConfirmed,
+      isError: false,
+    );
+    // Like other messengers, a forward to one conversation continues there:
+    // staying on the source thread left the reader unsure it had gone.
+    final target = forwarded.single;
+    if (target == null || target.conversationId == widget.conversationId) {
+      return;
     }
+    if (widget.onOpenConversation case final open?) {
+      open(target.conversationId, target.name);
+      return;
+    }
+    context.pushReplacement(
+      AppUiRoute.conversationDetailPath(target.conversationId),
+      extra: {'contactName': target.name},
+    );
   }
 
   /// Actions proposées à l'appui long sur un message.
@@ -928,7 +1033,7 @@ class _ConversationDetailScreenState
         label: l.threadToolsInfo,
         icon: Icons.info_outline,
         sfSymbol: 'info.circle',
-        onPressed: () => _showInfo(entity),
+        onPressed: () => _showInfo(entity, message),
       ),
       if (message.isMine &&
           !message.isVoice &&
@@ -963,7 +1068,7 @@ class _ConversationDetailScreenState
     }
   }
 
-  void _showInfo(MessageEntity message) {
+  void _showInfo(MessageEntity message, ChatMessageData view) {
     final l = LocalizationHelper.of(context);
     final peer = ref
         .read(supportQueueProvider)
@@ -972,54 +1077,44 @@ class _ConversationDetailScreenState
         .firstOrNull
         ?.peerId;
     final receipt = message.receipts.where((r) => r.userId == peer).firstOrNull;
-    final dates = MaterialLocalizations.of(context);
-    String stamp(DateTime time) =>
-        '${dates.formatMediumDate(time.toLocal())} · ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(time.toLocal()))}';
     final mine = message.isMine(ref.read(currentUserIdProvider));
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                l.threadToolsInfo,
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              ListTile(
-                leading: const Icon(Icons.done),
-                title: Text(l.threadToolsSent),
-                subtitle: Text(stamp(message.sentAt)),
-              ),
-              if (mine &&
-                  (receipt?.deliveredAt != null ||
-                      message.delivery != MessageDelivery.sent))
-                ListTile(
-                  leading: const Icon(Icons.done_all),
-                  title: Text(l.threadToolsDelivered),
-                  subtitle: receipt?.deliveredAt == null
-                      ? null
-                      : Text(stamp(receipt!.deliveredAt!)),
-                ),
-              if (mine &&
-                  (receipt?.readAt != null ||
-                      message.delivery == MessageDelivery.read))
-                ListTile(
-                  leading: Icon(
-                    Icons.done_all,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  title: Text(l.threadToolsRead),
-                  subtitle: receipt?.readAt == null
-                      ? null
-                      : Text(stamp(receipt!.readAt!)),
-                ),
-            ],
-          ),
+    final muted = DesignTokens.getTextColorWithOpacity(context, 0.55);
+    context.push(
+      AppUiRoute.messageInfo,
+      extra: MessageInfoArgs(
+        preview: ChatBubble(
+          isPreview: true,
+          message: view,
+          isFirstOfGroup: true,
+          isLastOfGroup: true,
+          avatarTappable: false,
         ),
+        steps: [
+          if (mine) ...[
+            MessageInfoStep(
+              icon: Icons.done_all_rounded,
+              label: l.threadToolsRead,
+              color: const Color(0xFF34A5E0),
+              at: receipt?.readAt,
+            ),
+            MessageInfoStep(
+              icon: Icons.done_all_rounded,
+              label: l.threadToolsDelivered,
+              color: muted,
+              at:
+                  receipt?.deliveredAt ??
+                  (message.delivery == MessageDelivery.read
+                      ? receipt?.readAt
+                      : null),
+            ),
+          ],
+          MessageInfoStep(
+            icon: Icons.done_rounded,
+            label: l.threadToolsSent,
+            color: muted,
+            at: message.sentAt,
+          ),
+        ],
       ),
     );
   }
@@ -1135,8 +1230,19 @@ class _ConversationDetailScreenState
         ref.watch(conversationPresenceProvider(widget.conversationId)).value ??
         const <String, Map<String, dynamic>>{};
     final me = ref.watch(currentUserIdProvider);
+    if (thread is ThreadMessages && me != null) _scheduleAutoSave(source, me);
     final marks = ref.watch(threadMarksProvider(widget.conversationId));
-    if (queue.hasValue || !queue.isLoading || widget.initialMessageId != null) {
+    // A cached thread opens before its catch-up: the unread messages the
+    // inbox counts may not be in it yet, so the first-unread position waits
+    // for the synced list rather than landing on older history.
+    final catchingUp =
+        thread is ThreadMessages &&
+        thread.catchingUp &&
+        (entry?.unreadCount ?? 0) > 0;
+    if ((queue.hasValue ||
+            !queue.isLoading ||
+            widget.initialMessageId != null) &&
+        !catchingUp) {
       _trackMessages(source, me, entry?.unreadCount ?? 0);
     }
     final pin = source.where((m) => m.id == marks.pinned).firstOrNull;
@@ -1204,8 +1310,8 @@ class _ConversationDetailScreenState
               peerRole: peerRole,
               peerOnline: peerPresent,
               onBack: widget.embedded ? widget.onBack : () => context.pop(),
-              onMore: () => _options(entry),
-              onProfile: () => _options(entry, profile: true),
+              onMore: (anchor) => _more(anchor, entry),
+              onProfile: () => _profile(entry),
               isApple: isApple,
             ),
           if (orderNumber != null && orderNumber.isNotEmpty)
@@ -1315,9 +1421,17 @@ class _ConversationDetailScreenState
                     // Qui détient le dossier, s'il est déjà pris. C'est la
                     // différence entre « à prendre » et « pas pour vous ».
                     heldBy: locked ? _assigneeName : null,
-                    onRetry: () => ref
-                        .read(threadProvider(widget.conversationId).notifier)
-                        .refresh(),
+                    // A failed first load has no thread to refresh: it is
+                    // rebuilt, which also restores its realtime listeners.
+                    onRetry: locked
+                        ? () => ref
+                              .read(
+                                threadProvider(widget.conversationId).notifier,
+                              )
+                              .refresh()
+                        : () => ref.invalidate(
+                            threadProvider(widget.conversationId),
+                          ),
                   )
                 else
                   NotificationListener<ScrollNotification>(
@@ -1355,6 +1469,16 @@ class _ConversationDetailScreenState
                                 l10n,
                               ),
                             ),
+                          // Someone typing shows as their bubble with
+                          // bouncing dots, under the newest message. It keeps
+                          // that message's day so no new day pill appears.
+                          if (typing.isNotEmpty)
+                            DatedMessage(
+                              sentAt: messages.isEmpty
+                                  ? DateTime.now()
+                                  : messages.last.sentAt ?? DateTime.now(),
+                              child: const TypingBubble(),
+                            ),
                         ],
                       ),
                     ),
@@ -1368,7 +1492,6 @@ class _ConversationDetailScreenState
             const Text(
               'Actualisation impossible. Les messages affichés sont conservés.',
             ),
-          if (typing.isNotEmpty) Text('${typing.values.join(', ')} écrit…'),
           if (_editing != null)
             Padding(
               padding: const EdgeInsets.all(12),
@@ -1565,8 +1688,16 @@ class _ConversationDetailScreenState
           .cachedVoiceSource(message.id, source),
       onTapQuote: _scrollToMessage,
       onOpenGallery: _openGallery,
+      onRetryImages: () async {
+        await ref
+            .read(threadProvider(widget.conversationId).notifier)
+            .refreshMessageAttachments(message.id);
+        // A picture the gallery could not get offline is tried again too.
+        _autoSaveFingerprint = null;
+        if (mounted) setState(() {});
+      },
       onOpenDocument: _openDocument,
-      onSaveDocument: platformUi.platform.isMobile ? null : _saveDocument,
+      onSaveDocument: _saveDocument,
       uploadProgress: message.status == MessageStatus.sending
           ? ref
                 .read(threadProvider(widget.conversationId).notifier)
@@ -1658,7 +1789,7 @@ class _ConversationDetailScreenState
   void _openGallery(List<String> images) {
     context.push(
       AppUiRoute.imageViewer,
-      extra: {'images': images, 'initialIndex': 0},
+      extra: {'images': images, 'initialIndex': 0, 'downloadable': true},
     );
   }
 
@@ -1708,7 +1839,9 @@ class _ConversationHeader extends StatelessWidget {
   final ConversationListItemData conversation;
 
   final VoidCallback? onBack;
-  final VoidCallback onMore;
+
+  /// Receives the context of the button, for the menu to open over it.
+  final void Function(BuildContext anchor) onMore;
   final VoidCallback onProfile;
   final bool isApple;
   final Widget? callAction;
@@ -1769,9 +1902,8 @@ class _ConversationHeader extends StatelessWidget {
             child: PresenceAvatar(
               name: conversation.name,
               avatarUrl: conversation.avatarUrl,
-              presence: peerOnline
-                  ? PresenceStatus.online
-                  : PresenceStatus.offline,
+              // No presence dot here: "online" is already written under the
+              // name, and two green marks side by side said it twice.
               // 38 et non 30 : en dessous, la pastille ne tient plus son rang face
               // au nom en `headline` (17 pt gras) et l'en-tête paraît déséquilibré.
               // C'est aussi l'ordre de grandeur retenu par Messages et WhatsApp.
@@ -1815,13 +1947,15 @@ class _ConversationHeader extends StatelessWidget {
             ),
           ),
           ?callAction,
-          IconButton(
-            tooltip: LocalizationHelper.of(context).threadToolsMore,
-            onPressed: onMore,
-            icon: Icon(
-              isApple ? CupertinoIcons.ellipsis : Iconsax.more,
-              size: DesignTokens.iconM,
-              color: DesignTokens.getTextColorWithOpacity(context, 0.7),
+          Builder(
+            builder: (anchor) => IconButton(
+              tooltip: LocalizationHelper.of(context).threadToolsMore,
+              onPressed: () => onMore(anchor),
+              icon: Icon(
+                isApple ? CupertinoIcons.ellipsis : Icons.more_vert_rounded,
+                size: DesignTokens.iconM,
+                color: DesignTokens.getTextColorWithOpacity(context, 0.7),
+              ),
             ),
           ),
         ],

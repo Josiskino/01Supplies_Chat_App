@@ -45,6 +45,7 @@ class InboxConversationTile extends StatefulWidget {
     this.typing = false,
     this.draft = '',
     this.onContextMenu,
+    this.onAvatarTap,
     this.showChevron = false,
     this.appleTypography = false,
     this.ringColor,
@@ -60,6 +61,9 @@ class InboxConversationTile extends StatefulWidget {
   final bool typing;
   final String draft;
   final VoidCallback? onContextMenu;
+
+  /// Shows the person's photo; null keeps the avatar part of the row tap.
+  final VoidCallback? onAvatarTap;
 
   /// iOS list convention: a faint chevron next to the time.
   final bool showChevron;
@@ -151,19 +155,21 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
     final content = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        InboxAvatar(
-          name: data.name,
-          avatarUrl: data.avatarUrl,
-          role: data.peerRole,
-          size: _isDesktop
-              ? DesignTokens.inboxAvatarDesktop
-              : DesignTokens.inboxAvatarMobile,
-          badgeSize: _isDesktop
-              ? DesignTokens.inboxRoleBadgeDesktop
-              : DesignTokens.inboxRoleBadgeMobile,
-          ringColor: background == Colors.transparent
-              ? ring
-              : Color.alphaBlend(background, ring),
+        _tappableAvatar(
+          InboxAvatar(
+            name: data.name,
+            avatarUrl: data.avatarUrl,
+            role: data.peerRole,
+            size: _isDesktop
+                ? DesignTokens.inboxAvatarDesktop
+                : DesignTokens.inboxAvatarMobile,
+            badgeSize: _isDesktop
+                ? DesignTokens.inboxRoleBadgeDesktop
+                : DesignTokens.inboxRoleBadgeMobile,
+            ringColor: background == Colors.transparent
+                ? ring
+                : Color.alphaBlend(background, ring),
+          ),
         ),
         SizedBox(width: _isDesktop ? 10 : DesignTokens.spaceM),
         Expanded(
@@ -373,6 +379,23 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
           ),
           child: content,
         ),
+      ),
+    );
+  }
+
+  Widget _tappableAvatar(Widget avatar) {
+    final onTap = widget.onAvatarTap;
+    if (onTap == null) return avatar;
+    return Semantics(
+      button: true,
+      label: LocalizationHelper.of(
+        context,
+      ).profilePhotoViewLabel(widget.data.name),
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: avatar,
       ),
     );
   }

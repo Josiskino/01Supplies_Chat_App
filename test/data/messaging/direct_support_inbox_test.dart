@@ -78,79 +78,81 @@ void main() {
     expect(entry.isInSupportInbox, isTrue);
   });
 
-  test('the shared queue lists a direct support ticket once it has a message',
-      () async {
-    final repository = fixtures.FakeRepository()
-      ..tickets = [
-        SupportTicketEntity(
-          id: 't1',
-          conversationId: 'c1',
-          subject: 'Message direct client',
-          description: '',
-          status: TicketStatus.open,
-          priority: TicketPriority.medium,
-          category: 'general',
-          updatedAt: DateTime.utc(2026, 11, 26, 10),
-          author: _customer,
-          participantIds: const ['agent'],
-          lastMessage: 'Bonjour, une question sur mon compte',
-          lastMessageType: 'text',
-        ),
-      ]
-      ..conversations = [
-        ConversationEntity(
-          id: 'c1',
-          type: 'support',
-          supportTicketId: 't1',
-          updatedAt: DateTime.utc(2026, 11, 26, 10),
-          lastMessage: 'Bonjour, une question sur mon compte',
-          lastMessageType: 'text',
-          lastSender: _customer,
-          unreadCount: 1,
-        ),
-      ];
-    final container = ProviderContainer(
-      overrides: [
-        supportRepositoryProvider.overrideWith((ref) => repository),
-        messageRepositoryProvider.overrideWith(
-          (ref) => fixtures.FakeMessages(),
-        ),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(currentUserProvider.notifier).set(_agent);
-    final subscription = container.listen(supportQueueProvider, (_, _) {});
-    addTearDown(subscription.close);
+  test(
+    'the shared queue lists a direct support ticket once it has a message',
+    () async {
+      final repository = fixtures.FakeRepository()
+        ..tickets = [
+          SupportTicketEntity(
+            id: 't1',
+            conversationId: 'c1',
+            subject: 'Message direct client',
+            description: '',
+            status: TicketStatus.open,
+            priority: TicketPriority.medium,
+            category: 'general',
+            updatedAt: DateTime.utc(2026, 11, 26, 10),
+            author: _customer,
+            participantIds: const ['agent'],
+            lastMessage: 'Bonjour, une question sur mon compte',
+            lastMessageType: 'text',
+          ),
+        ]
+        ..conversations = [
+          ConversationEntity(
+            id: 'c1',
+            type: 'support',
+            supportTicketId: 't1',
+            updatedAt: DateTime.utc(2026, 11, 26, 10),
+            lastMessage: 'Bonjour, une question sur mon compte',
+            lastMessageType: 'text',
+            lastSender: _customer,
+            unreadCount: 1,
+          ),
+        ];
+      final container = ProviderContainer(
+        overrides: [
+          supportRepositoryProvider.overrideWith((ref) => repository),
+          messageRepositoryProvider.overrideWith(
+            (ref) => fixtures.FakeMessages(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(currentUserProvider.notifier).set(_agent);
+      final subscription = container.listen(supportQueueProvider, (_, _) {});
+      addTearDown(subscription.close);
 
-    final rows = await container.read(supportQueueProvider.future);
-    expect(rows, hasLength(1));
-    expect(rows.single.conversationId, 'c1');
-    expect(rows.single.isGeneralSupport, isTrue);
-    expect(rows.single.title, 'Kofi Client');
-    expect(rows.single.preview, 'Bonjour, une question sur mon compte');
-    expect(rows.single.unreadCount, 1);
+      final rows = await container.read(supportQueueProvider.future);
+      expect(rows, hasLength(1));
+      expect(rows.single.conversationId, 'c1');
+      expect(rows.single.isGeneralSupport, isTrue);
+      expect(rows.single.title, 'Kofi Client');
+      expect(rows.single.preview, 'Bonjour, une question sur mon compte');
+      expect(rows.single.unreadCount, 1);
 
-    final store = PreferencesInboxSnapshotStore(SharedPreferencesStorage());
-    await store.save('agent', rows);
-    final saved = (await store.load('agent')).single;
-    expect(saved.isSupport, isTrue);
-    expect(saved.ticketId, 't1');
-    expect(saved.isInSupportInbox, isFalse);
+      final store = PreferencesInboxSnapshotStore(SharedPreferencesStorage());
+      await store.save('agent', rows);
+      final saved = (await store.load('agent')).single;
+      expect(saved.isSupport, isTrue);
+      expect(saved.ticketId, 't1');
+      expect(saved.isInSupportInbox, isFalse);
 
-    final queue = container.read(supportQueueProvider.notifier);
-    final published = <List<ConversationListEntry>>[];
-    final reader = container.listen(supportQueueProvider, (_, value) {
-      if (value.hasValue) published.add(value.requireValue);
-    });
-    addTearDown(reader.close);
+      final queue = container.read(supportQueueProvider.notifier);
+      final published = <List<ConversationListEntry>>[];
+      final reader = container.listen(supportQueueProvider, (_, value) {
+        if (value.hasValue) published.add(value.requireValue);
+      });
+      addTearDown(reader.close);
 
-    queue.markConversationRead('c1', through: rows.single.date);
-    expect(published.single.single.unreadCount, 0);
-    expect(published.single.single.isInSupportInbox, isFalse);
+      queue.markConversationRead('c1', through: rows.single.date);
+      expect(published.single.single.unreadCount, 0);
+      expect(published.single.single.isInSupportInbox, isFalse);
 
-    queue.markConversationRead('c1', through: rows.single.date);
-    expect(published, hasLength(1));
-  });
+      queue.markConversationRead('c1', through: rows.single.date);
+      expect(published, hasLength(1));
+    },
+  );
 
   test('its message push opens the thread', () {
     // `handleSupportMessageCreated` (notification-service, origin/develop).

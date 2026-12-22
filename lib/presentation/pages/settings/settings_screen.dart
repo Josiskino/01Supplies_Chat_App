@@ -7,6 +7,7 @@ import '../../../config/locale/locale_provider.dart';
 import '../../../config/theme/apple_type.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/providers/auth/auth_provider.dart';
+import '../../../core/providers/media/received_photo_saver.dart';
 import '../../../domain/entity/auth/user_entity.dart';
 import '../../../config/theme/theme.dart';
 import '../../../core/platform/platform_ui_provider.dart';
@@ -111,6 +112,21 @@ class SettingsScreen extends ConsumerWidget {
                     .controls
                     .switchToggle(value: true, onChanged: (_) {}),
               ),
+              // Desktop has no photo library to save into.
+              if (ref.watch(platformUiProvider).platform.isMobile)
+                SettingsRow(
+                  icon: Iconsax.gallery_import,
+                  title: l10n.settingsAutoSavePhotos,
+                  trailing: ref
+                      .watch(platformUiProvider)
+                      .controls
+                      .switchToggle(
+                        value: ref.watch(autoSaveReceivedPhotosProvider),
+                        onChanged: (value) => ref
+                            .read(autoSaveReceivedPhotosProvider.notifier)
+                            .set(value),
+                      ),
+                ),
             ],
           ),
           const SizedBox(height: DesignTokens.spaceXl),

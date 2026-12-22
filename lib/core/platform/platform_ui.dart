@@ -245,10 +245,15 @@ abstract interface class PlatformOverlays {
     bool isDestructive,
   });
 
+  /// Shows a short message. With [actionLabel] and [onAction], it carries
+  /// one action (such as "Undo") and stays for [duration].
   void notify({
     required BuildContext context,
     required String message,
     bool isError,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration? duration,
   });
 
   /// Demande de choisir une valeur parmi plusieurs, et renvoie son index.
@@ -265,6 +270,13 @@ abstract interface class PlatformOverlays {
     required List<String> labels,
     List<IconData>? leadingIcons,
     int? selectedIndex,
+  });
+
+  /// Opens the menu of a "more" button, laid over the button that [anchor]
+  /// belongs to. One presentation for every overflow menu of the app.
+  Future<void> anchoredMenu({
+    required BuildContext anchor,
+    required List<PlatformMenuAction> actions,
   });
 
   /// Enveloppe [child] d'un menu contextuel.

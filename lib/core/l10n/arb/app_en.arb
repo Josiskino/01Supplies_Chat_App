@@ -257,8 +257,20 @@
   "supportCaseAdmin": "Administrator",
   "supportCaseSupport": "Support",
   "supportCaseSuperAdmin": "Super administrator",
-  "@supportCaseChangeBody": {"placeholders": {"status": {"type": "String"}}},
-  "@supportCaseAssignBody": {"placeholders": {"name": {"type": "String"}}},
+  "@supportCaseChangeBody": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "@supportCaseAssignBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "inboxToolsAll": "All",
   "inboxToolsUnread": "Unread",
   "inboxToolsUnclaimed": "Unassigned",
@@ -287,10 +299,19 @@
   "inboxToolsDraft": "Draft",
   "inboxToolsTyping": "typing…",
   "inboxToolsSaveFailed": "Could not save this change on this device.",
+  "inboxToolsArchivedCount": "{count, plural, =1{Conversation archived} other{{count} conversations archived}}",
+  "inboxToolsUnarchivedCount": "{count, plural, =1{Conversation unarchived} other{{count} conversations unarchived}}",
+  "inboxToolsUndo": "Undo",
   "inboxToolsReadFailed": "Some conversations could not be marked as read. Try again.",
   "inboxToolsSearch": "Search all messages",
   "inboxToolsUnavailable": "Conversations unavailable",
-  "@inboxToolsSelection": {"placeholders": {"count": {"type": "int"}}},
+  "@inboxToolsSelection": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "inboxPin": "Pin",
   "inboxUnpin": "Unpin",
   "inboxPinnedConversation": "Pinned conversation",
@@ -445,6 +466,11 @@
   "chatDocumentNoViewer": "No app on this device can open this file.",
   "chatDocumentStorageFailed": "The file could not be saved on this device.",
   "chatDocumentSaved": "Copy saved.",
+  "chatMediaSavedToGallery": "Saved to your photos.",
+  "chatGalleryDenied": "Allow 01 Chat to add to your photos in Settings, then try again.",
+  "chatImageSave": "Download image",
+  "chatImageRetry": "Download",
+  "settingsAutoSavePhotos": "Save received photos",
   "profilePhotoViewLabel": "View {name}'s profile photo",
   "@profilePhotoViewLabel": {
     "placeholders": {
@@ -611,5 +637,20 @@
         "type": "int"
       }
     }
-  }
+  },
+  "reactionsNoRecent": "No recent emoji",
+  "reactionsSearch": "Search emoji",
+  "mediaTitle": "All media",
+  "mediaRecent": "Recent",
+  "mediaLastWeek": "Last week",
+  "mediaThisMonth": "This month",
+  "mediaFilterAll": "Media",
+  "mediaFilterDocs": "Docs",
+  "mediaEmpty": "Nothing has been shared in this conversation yet.",
+  "mediaLoadOlder": "Load older",
+  "contactInfoTitle": "Contact info",
+  "contactCall": "Call",
+  "chatPhotoDeleteText": "Delete text",
+  "avatarCardMessage": "Send a message",
+  "chatTypingLabel": "Typing…"
 }

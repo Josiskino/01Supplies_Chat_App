@@ -8,10 +8,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../../config/theme/apple_type.dart';
 import '../../../../core/l10n/generated/app_localizations.dart';
 import '../../../../core/services/chat_link_preview_service.dart';
+import '../../../../core/services/link_preview_store.dart';
 import '../../../../core/utils/chat_link.dart';
 
 @visibleForTesting
-ChatLinkPreviewService chatLinkPreviewService = ChatLinkPreviewService();
+ChatLinkPreviewService chatLinkPreviewService = ChatLinkPreviewService(
+  store: LinkPreviewStore(),
+);
 
 @visibleForTesting
 Future<bool> Function(Uri) chatLinkLauncher = (uri) async {
@@ -78,6 +81,11 @@ class _ChatLinkPreviewState extends State<ChatLinkPreview> {
   @override
   void initState() {
     super.initState();
+    final cached = chatLinkPreviewService.peek(widget.uri);
+    if (cached.isCached) {
+      _data = cached.data;
+      return;
+    }
     if (widget.compact) {
       _debounce = Timer(const Duration(milliseconds: 350), () {
         setState(() => _loading = true);

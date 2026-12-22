@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,10 +23,13 @@ import '../../../core/utils/refresh_gate.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../shared/models/conversation_view_data.dart';
 import '../../widgets/common/empty_state_widget.dart';
+import '../../widgets/profile_photo/avatar_card.dart';
 import '../../widgets/common/platform_page.dart';
 import '../../widgets/common/platform_refresh.dart';
 import '../../widgets/inbox/conversation_pin.dart';
 import '../../widgets/search/custom_search_bar.dart';
+import '../call/widgets/support_callback_button.dart';
+import '../conversation_detail/contact_info_screen.dart';
 import 'widgets/conversation_row.dart';
 import 'widgets/inbox_filters.dart';
 import 'widgets/inbox_kind_tabs.dart';
@@ -107,6 +112,59 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     );
   }
 
+  /// The person's photo in a card, with shortcuts to the conversation and
+  /// to the contact screen.
+  void _showAvatar(
+    ConversationListItemData conversation,
+    ConversationListEntry entry,
+  ) {
+    showAvatarCard(
+      context,
+      name: conversation.name,
+      photoUrl: conversation.avatarUrl,
+      roleLabel: entry.peerRoleLabel,
+      heroTag: 'inbox-avatar:${conversation.id}',
+      onMessage: () => _openConversation(conversation),
+      onCall:
+          supportCallbackAvailableNow(
+            ref,
+            eligible:
+                (entry.isSupport || entry.ticketId != null) &&
+                entry.peerRole?.canBeCalledBySupport == true,
+          )
+          ? () => startSupportCallback(context, ref, conversation.id)
+          : null,
+      onInfo: () => _showContact(conversation, entry),
+    );
+  }
+
+  Future<void> _showContact(
+    ConversationListItemData conversation,
+    ConversationListEntry entry,
+  ) async {
+    final outcome = await context.push<ContactInfoOutcome>(
+      AppUiRoute.contactInfo,
+      extra: ContactInfoArgs(
+        conversationId: conversation.id,
+        name: conversation.name,
+        entry: entry,
+        allowReminders: ref.read(platformUiProvider).platform.isMobile,
+      ),
+    );
+    if (!mounted || outcome == null) return;
+    // Searching and jumping happen in the thread: open it, at the message
+    // chosen if there is one.
+    _tools.clearReminder(conversation.id);
+    context.push(
+      AppUiRoute.conversationDetailPath(conversation.id),
+      extra: {
+        'contactName': conversation.name,
+        if (outcome case ContactInfoJump(:final messageId))
+          'messageId': messageId,
+      },
+    );
+  }
+
   void _togglePin(ConversationListItemData conversation) {
     ref.read(pinnedConversationsProvider.notifier).toggle(conversation.id);
   }
@@ -148,6 +206,40 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
               : _strings.inboxToolsSaveFailed,
           isError: true,
         );
+  }
+
+  /// Archives (or brings back) conversations, then offers to undo for a few
+  /// seconds: a swipe or a tap in the selection bar is easily unintended,
+  /// and the conversation leaves the list at once.
+  Future<void> _setArchived(List<String> ids, bool archive) async {
+    if (ids.isEmpty) return;
+    final owner = ref.read(currentUserIdProvider);
+    final tools = _tools;
+    if (_isEditing) _finishSelection();
+    final ok = await tools.setArchived(ids, archive);
+    if (!mounted || ref.read(currentUserIdProvider) != owner) return;
+    final overlays = ref.read(platformUiProvider).overlays;
+    if (!ok) {
+      overlays.notify(
+        context: context,
+        message: _strings.inboxToolsSaveFailed,
+        isError: true,
+      );
+      return;
+    }
+    overlays.notify(
+      context: context,
+      message: archive
+          ? _strings.inboxToolsArchivedCount(ids.length)
+          : _strings.inboxToolsUnarchivedCount(ids.length),
+      actionLabel: _strings.inboxToolsUndo,
+      duration: const Duration(seconds: 5),
+      onAction: () {
+        // The account may have changed while the message was shown.
+        if (ref.read(currentUserIdProvider) != owner) return;
+        unawaited(tools.setArchived(ids, !archive));
+      },
+    );
   }
 
   void _changeRead(List<ConversationListEntry> entries, bool read) {
@@ -256,8 +348,9 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
             : CupertinoIcons.archivebox,
         sfSymbol: _archived ? 'tray.and.arrow.up' : 'archivebox',
         label: _archived ? l10n.inboxToolsUnarchive : l10n.inboxToolsArchive,
-        onPressed: () => _apply(
-          _tools.setArchived(selected.map((e) => e.conversationId), !_archived),
+        onPressed: () => _setArchived(
+          selected.map((e) => e.conversationId).toList(),
+          !_archived,
         ),
       ),
       PlatformAction(
@@ -584,10 +677,10 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                       onTogglePin: () => _togglePin(conversation),
                       onToggleMute: () => _apply(_tools.setMuted([id], !muted)),
                       onTap: () => _openConversation(conversation),
+                      onAvatar: () => _showAvatar(conversation, entry),
                       onMarkRead: () =>
                           _changeRead([entry], tools.isUnread(entry)),
-                      onArchive: () =>
-                          _apply(_tools.setArchived([id], !_archived)),
+                      onArchive: () => _setArchived([id], !_archived),
                       onDelete: () => _remove([entry]),
                     ),
                   );

@@ -719,6 +719,31 @@ class AppLocalizationsFr extends AppLocalizations {
       'Impossible d’enregistrer cette modification sur cet appareil.';
 
   @override
+  String inboxToolsArchivedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count discussions archivées',
+      one: 'Discussion archivée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String inboxToolsUnarchivedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count discussions désarchivées',
+      one: 'Discussion désarchivée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get inboxToolsUndo => 'Annuler';
+
+  @override
   String get inboxToolsReadFailed =>
       'Certaines discussions n’ont pas pu être marquées comme lues. Réessaie.';
 
@@ -1174,6 +1199,22 @@ class AppLocalizationsFr extends AppLocalizations {
   String get chatDocumentSaved => 'Copie enregistrée.';
 
   @override
+  String get chatMediaSavedToGallery => 'Enregistré dans vos photos.';
+
+  @override
+  String get chatGalleryDenied =>
+      'Autorisez 01 Chat à ajouter des photos dans les Réglages, puis réessayez.';
+
+  @override
+  String get chatImageSave => 'Télécharger l’image';
+
+  @override
+  String get chatImageRetry => 'Télécharger';
+
+  @override
+  String get settingsAutoSavePhotos => 'Enregistrer les photos reçues';
+
+  @override
   String profilePhotoViewLabel(String name) {
     return 'Voir la photo de profil de $name';
   }
@@ -1584,4 +1625,49 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get chatPhotoBlue => 'Bleu';
+
+  @override
+  String get reactionsNoRecent => 'Aucun emoji récent';
+
+  @override
+  String get reactionsSearch => 'Rechercher un emoji';
+
+  @override
+  String get mediaTitle => 'Tous les médias';
+
+  @override
+  String get mediaRecent => 'Récents';
+
+  @override
+  String get mediaLastWeek => 'La semaine dernière';
+
+  @override
+  String get mediaThisMonth => 'Ce mois-ci';
+
+  @override
+  String get mediaFilterAll => 'Médias';
+
+  @override
+  String get mediaFilterDocs => 'Docs';
+
+  @override
+  String get mediaEmpty => 'Rien n’a encore été partagé dans cette discussion.';
+
+  @override
+  String get mediaLoadOlder => 'Charger les plus anciens';
+
+  @override
+  String get contactInfoTitle => 'Infos du contact';
+
+  @override
+  String get contactCall => 'Appel';
+
+  @override
+  String get chatPhotoDeleteText => 'Supprimer le texte';
+
+  @override
+  String get avatarCardMessage => 'Envoyer un message';
+
+  @override
+  String get chatTypingLabel => 'En train d’écrire…';
 }

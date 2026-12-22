@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:iconsax/iconsax.dart';
 
 import '../../../core/constants/app_ui_route.dart';
 import '../../../core/platform/platform_ui.dart';
@@ -11,12 +12,14 @@ import '../../../core/providers/messaging/message_provider.dart';
 import '../../../core/providers/messaging/support_provider.dart';
 import '../../../core/providers/messaging/thread_marks_provider.dart';
 import '../../../core/providers/messaging/thread_snapshot_store.dart';
+import '../../../config/theme/design_tokens.dart';
 import '../../../core/utils/chat_link.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
+import '../../widgets/common/app_date_picker.dart';
 import '../../widgets/section_app_bar_title.dart';
 import '../../widgets/search/custom_search_bar.dart';
 
@@ -43,6 +46,19 @@ enum MessageFilter {
     voice => l.threadToolsVoice,
     locations => l.threadToolsLocations,
     stars => l.threadToolsFavorites,
+  };
+
+  IconData get icon => switch (this) {
+    all => Iconsax.search_normal_1,
+    chats => Iconsax.messages_2,
+    media => Iconsax.gallery,
+    photos => Iconsax.gallery,
+    videos => Iconsax.video_play,
+    documents => Iconsax.document_text,
+    links => Iconsax.link_2,
+    voice => Iconsax.microphone_2,
+    locations => Iconsax.location,
+    stars => Iconsax.star,
   };
 
   bool accepts(MessageEntity m, {bool starred = false}) {
@@ -197,8 +213,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 
   Future<void> _pickDay() async {
-    final date = await showDatePicker(
-      context: context,
+    final date = await showAppDatePicker(
+      context,
       firstDate: DateTime(2000),
       initialDate: _date ?? DateTime.now(),
       lastDate: DateTime.now(),
@@ -303,6 +319,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           (f != MessageFilter.media ||
               widget.initialFilter == MessageFilter.media),
     );
+    // Nothing asked yet: the filters are offered as a grid, the way a native
+    // messenger opens its search, rather than as a strip to scroll through.
+    final browsing =
+        query.isEmpty && _date == null && _filter == MessageFilter.all;
+    final muted = DesignTokens.getTextColorWithOpacity(context, 0.55);
     final dates = MaterialLocalizations.of(context);
     final title = l.threadToolsSearch;
     final theme = Theme.of(context);
@@ -334,60 +355,69 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         : l.threadToolsFind,
                     onChanged: (q) => setState(() => _query = q),
                   ),
-                  SizedBox(
-                    height: 58,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: [
-                        if (_date case final day?)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: InputChip(
-                              label: Text(dates.formatCompactDate(day)),
-                              onDeleted: () => setState(() => _date = null),
+                  if (browsing)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final f in filters)
+                            if (f != MessageFilter.all)
+                              _FilterChip(
+                                icon: f.icon,
+                                label: f.label(l),
+                                selected: false,
+                                onTap: () => setState(() => _filter = f),
+                              ),
+                        ],
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      height: 56,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        children: [
+                          if (_date case final day?)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _FilterChip(
+                                icon: Iconsax.calendar_1,
+                                label: dates.formatCompactDate(day),
+                                selected: true,
+                                onTap: () => setState(() => _date = null),
+                                onClear: () => setState(() => _date = null),
+                              ),
                             ),
-                          ),
-                        for (final f in filters)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              label: Text(f.label(l)),
-                              labelStyle: theme.textTheme.labelMedium?.copyWith(
-                                color: _filter == f
-                                    ? colors.primary
-                                    : colors.onSurface,
-                                fontWeight: _filter == f
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                          for (final f in filters)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: _FilterChip(
+                                icon: f.icon,
+                                label: f.label(l),
+                                selected: _filter == f,
+                                onTap: () => setState(() {
+                                  _filter = f;
+                                  if (f == MessageFilter.chats) _date = null;
+                                }),
                               ),
-                              shape: const StadiumBorder(),
-                              side: BorderSide.none,
-                              backgroundColor: colors.onSurface.withValues(
-                                alpha: .065,
-                              ),
-                              selectedColor: colors.primary.withValues(
-                                alpha: theme.brightness == Brightness.dark
-                                    ? .21
-                                    : .12,
-                              ),
-                              showCheckmark: false,
-                              selected: _filter == f,
-                              onSelected: (_) => setState(() {
-                                _filter = f;
-                                if (f == MessageFilter.chats) _date = null;
-                              }),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
                   if (id == null)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: Text(
                         l.threadToolsRecent,
-                        style: Theme.of(context).textTheme.bodySmall,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: muted),
                       ),
                     ),
                   if (_loading || (id == null && queue.isLoading))
@@ -402,44 +432,57 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             itemBuilder: (context, index) {
                               final hit = hits[index];
                               final m = hit.message;
+                              final title = id == null
+                                  ? hit.name
+                                  : (m!.authorName.trim().isEmpty
+                                        ? hit.text
+                                        : m.authorName);
+                              final subtitle = id == null || title != hit.text
+                                  ? hit.text
+                                  : null;
                               return ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
                                 leading: Icon(
                                   m == null
-                                      ? Icons.forum_outlined
+                                      ? Iconsax.messages_2
                                       : switch (m.type) {
-                                          MessageType.audio => Icons.mic_none,
-                                          MessageType.image =>
-                                            Icons.photo_outlined,
+                                          MessageType.audio =>
+                                            Iconsax.microphone_2,
+                                          MessageType.image => Iconsax.gallery,
                                           MessageType.file =>
-                                            Icons.description_outlined,
-                                          _ => Icons.chat_bubble_outline,
+                                            Iconsax.document_text,
+                                          _ => Iconsax.message_text,
                                         },
-                                  size: 21,
+                                  size: 22,
+                                  color: muted,
                                 ),
                                 title: Text(
-                                  id == null ? hit.name : hit.text,
-                                  maxLines: 2,
+                                  title,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyLarge?.copyWith(
+                                    color: colors.onSurface,
+                                    fontWeight: FontWeight.w500,
+                                  ),
                                 ),
-                                subtitle: id == null
-                                    ? Text(
-                                        hit.text,
+                                subtitle: subtitle == null
+                                    ? null
+                                    : Text(
+                                        subtitle,
                                         maxLines: 2,
                                         overflow: TextOverflow.ellipsis,
-                                      )
-                                    : Text(
-                                        dates.formatShortDate(
-                                          m!.sentAt.toLocal(),
-                                        ),
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(color: muted),
                                       ),
-                                trailing: id == null && m != null
+                                trailing: m != null
                                     ? Text(
                                         dates.formatShortDate(
                                           m.sentAt.toLocal(),
                                         ),
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.labelSmall,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(color: muted),
                                       )
                                     : null,
                                 onTap: () {
@@ -479,5 +522,63 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ),
           ),
         );
+  }
+}
+
+/// A search filter, as a rounded tile with its icon.
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.onClear,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final foreground = selected
+        ? colors.primary
+        : DesignTokens.getTextColorWithOpacity(context, 0.78);
+    return Material(
+      color: selected
+          ? colors.primary.withValues(alpha: dark ? .22 : .1)
+          : colors.onSurface.withValues(alpha: dark ? .09 : .055),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 18, color: foreground),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: selected ? colors.primary : colors.onSurface,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                ),
+              ),
+              if (onClear != null) ...[
+                const SizedBox(width: 6),
+                Icon(Icons.close_rounded, size: 16, color: foreground),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

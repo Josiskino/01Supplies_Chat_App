@@ -77,6 +77,10 @@ dependencies:
   google_fonts: ^8.0.1
   iconsax: ^0.0.8
   cached_network_image: ^3.4.1
+  # Already pulled in by cached_network_image: named directly to keep received
+  # photos in the app's permanent storage (see ChatImageCache).
+  flutter_cache_manager: ^3.4.1
+  file: ^7.0.1
   shimmer: ^3.0.0
   flutter_animate: ^4.5.2
   flutter_native_splash: ^2.4.7
@@ -95,6 +99,9 @@ dependencies:
   geolocator: ^14.0.2
   geocoding: ^4.0.0
   open_filex: ^5.0.0
+  gal: ^3.0.2
+  share_plus: ^12.0.2
+  emoji_picker_flutter: ^4.5.4
 
 dev_dependencies:
   flutter_test:

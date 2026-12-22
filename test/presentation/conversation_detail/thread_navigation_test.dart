@@ -17,6 +17,7 @@ import 'package:supplies_chat_app/core/services/live_position_session.dart';
 import 'package:supplies_chat_app/core/utils/chat_location_message.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
+import 'package:supplies_chat_app/presentation/pages/conversation_detail/contact_info_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/chat_bubble.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/sticky_date_list.dart';
@@ -144,6 +145,11 @@ void main() {
             conversationId: 'conv',
             initialMessageId: target,
           ),
+        ),
+        GoRoute(
+          path: AppUiRoute.contactInfo,
+          builder: (_, state) =>
+              ContactInfoScreen(args: state.extra! as ContactInfoArgs),
         ),
         GoRoute(
           path: AppUiRoute.search,
@@ -345,8 +351,9 @@ void main() {
     await pump(tester);
     await tester.tap(find.text('Ama').first);
     await tester.pumpAndSettle();
+    expect(find.text('Infos du contact'), findsOneWidget);
     expect(find.text('Médias, liens et documents'), findsOneWidget);
-    await tester.tap(find.text('Rechercher dans la discussion'));
+    await tester.tap(find.text('Rechercher'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'livraison 18.');
     await tester.pumpAndSettle();

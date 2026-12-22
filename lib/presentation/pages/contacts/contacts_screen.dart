@@ -434,9 +434,15 @@ class _ContactRow extends StatelessWidget {
                     : Icon(
                         Iconsax.message,
                         size: DesignTokens.iconM,
+                        // Grey, like the row's other secondary details: a
+                        // brand-coloured icon on every row competed with the
+                        // names. An unreachable contact stays fainter.
                         color: contact.canOpenConversation
-                            ? theme.colorScheme.primary
-                            : muted,
+                            ? muted
+                            : DesignTokens.getTextColorWithOpacity(
+                                context,
+                                0.28,
+                              ),
                       ),
               ),
             ],

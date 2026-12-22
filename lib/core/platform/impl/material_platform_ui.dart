@@ -5,6 +5,7 @@ import '../../../presentation/main/widgets/custom_bottom_nav_bar.dart';
 import '../../../presentation/main/widgets/custom_bottom_nav_bar_item.dart';
 import '../../../presentation/main/widgets/custom_nav_rail.dart';
 import '../app_platform.dart';
+import '../anchored_menu.dart';
 import '../platform_ui.dart';
 
 /// Rendu Material, cible Android.
@@ -312,6 +313,9 @@ class MaterialOverlays implements PlatformOverlays {
     required BuildContext context,
     required String message,
     bool isError = false,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration? duration,
   }) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -321,9 +325,22 @@ class MaterialOverlays implements PlatformOverlays {
           behavior: SnackBarBehavior.floating,
           backgroundColor: isError ? Colors.redAccent : null,
           margin: const EdgeInsets.all(DesignTokens.spaceL),
+          duration: duration ?? const Duration(milliseconds: 4000),
+          // An action snackbar otherwise stays until dismissed when
+          // accessibility navigation is on.
+          persist: false,
+          action: actionLabel != null && onAction != null
+              ? SnackBarAction(label: actionLabel, onPressed: onAction)
+              : null,
         ),
       );
   }
+
+  @override
+  Future<void> anchoredMenu({
+    required BuildContext anchor,
+    required List<PlatformMenuAction> actions,
+  }) => showAnchoredMenu(anchor: anchor, actions: actions);
 
   @override
   Widget contextMenu({

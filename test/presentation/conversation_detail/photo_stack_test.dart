@@ -187,6 +187,58 @@ void main() {
     expect(time.right, lessThanOrEqualTo(frontCard.right));
   });
 
+  testWidgets(
+    'a picture that cannot load offers a download button that retries it',
+    (tester) async {
+      var retries = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 280,
+                child: PhotoStack(
+                  images: const ['/missing/photo.jpg'],
+                  onTap: () {},
+                  onRetry: () async => retries++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      // Image files load on real I/O, outside the fake test clock.
+      Future<void> settleIo() async {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await settleIo();
+      final button = find.byIcon(Icons.download_rounded);
+      expect(button, findsOneWidget);
+      // Bottom left of the picture, opposite the time.
+      final stack = tester.getRect(find.byType(PhotoStack));
+      final circle = tester.getRect(button);
+      expect(circle.center.dx, lessThan(stack.center.dx));
+      expect(circle.center.dy, greaterThan(stack.center.dy));
+
+      await tester.tap(button);
+      await tester.pump();
+      expect(retries, 1);
+      // The file is still missing: the button comes back.
+      await settleIo();
+      expect(button, findsOneWidget);
+    },
+  );
+
+  testWidgets('a picture that loads shows no download button', (tester) async {
+    await pump(tester, ['assets/images/demo/photo_1.jpg']);
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.download_rounded), findsNothing);
+  });
+
   group('imageProviderFor', () {
     test('reconnaît les trois origines d’une pièce jointe', () {
       // L'asset est le cas qui manquait : la visionneuse le confiait à `File`,

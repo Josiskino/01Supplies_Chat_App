@@ -20,7 +20,9 @@ import '../providers/auth/auth_status_provider.dart';
 import '../auth/auth_gate.dart';
 import '../utils/app_logger.dart';
 import '../utils/chat_location_message.dart';
+import '../utils/document_attachment_policy.dart';
 import '../utils/video_attachment_policy.dart';
+import 'chat_image_cache.dart';
 import 'document_file_service.dart';
 import 'pusher_service.dart';
 
@@ -514,18 +516,25 @@ class MessageEventsService with WidgetsBindingObserver {
     );
   }
 
+  /// Downloads what [message] carries as soon as it arrives, so that it opens
+  /// from the device like the rest of the thread: photos into the permanent
+  /// photo store, videos, voice notes and documents into the file store.
   void _prefetchMedia(String account, MessageEntity message) {
     if (message.senderId == account || !isForeground) return;
     final generation = _generation;
     final cancellation = _prefetchCancellation;
     for (final file in message.attachmentDetails) {
       if (_pendingPrefetches >= 12) return;
+      final limit = switch (file.kind) {
+        AttachmentKind.image => DocumentAttachmentPolicy.maxBytes,
+        AttachmentKind.document => DocumentAttachmentPolicy.maxBytes,
+        AttachmentKind.video ||
+        AttachmentKind.audio => VideoAttachmentPolicy.maxBytes,
+      };
       if (file.unavailable ||
-          (file.kind != AttachmentKind.video &&
-              file.kind != AttachmentKind.audio) ||
           DocumentFileService.isLocal(file.url) ||
-          (file.size ?? 0) <= 0 ||
-          file.size! > VideoAttachmentPolicy.maxBytes) {
+          (file.size ?? 0) > limit ||
+          (file.kind != AttachmentKind.image && (file.size ?? 0) <= 0)) {
         continue;
       }
       _pendingPrefetches++;
@@ -536,6 +545,10 @@ class MessageEventsService with WidgetsBindingObserver {
               _denied.contains(message.conversationId)) {
             return;
           }
+          if (file.kind == AttachmentKind.image) {
+            await ChatImageCache.keep(file.url);
+            return;
+          }
           await _ref
               .read(documentFileServiceProvider)
               .obtain(
@@ -543,14 +556,18 @@ class MessageEventsService with WidgetsBindingObserver {
                 fileName: file.displayName,
                 mediaId: file.mediaId,
                 expectedSize: file.size,
-                playbackScope: ThreadSnapshotStore.playbackScope(
-                  account,
-                  message.conversationId,
-                ),
+                // Documents are opened, not played: the thread looks them up
+                // without a playback scope.
+                playbackScope: file.kind == AttachmentKind.document
+                    ? null
+                    : ThreadSnapshotStore.playbackScope(
+                        account,
+                        message.conversationId,
+                      ),
                 cancelToken: cancellation,
               );
         } catch (_) {
-          // The player can try again with an updated URL.
+          // The thread can try again with an updated URL.
         } finally {
           if (identical(cancellation, _prefetchCancellation)) {
             _pendingPrefetches--;

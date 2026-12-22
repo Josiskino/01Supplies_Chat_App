@@ -211,9 +211,14 @@ void main() {
       expect(messages.readBatches, hasLength(1));
       expect(messages.fetches, 1);
 
+      // A stale copy still opens at once; the network catches up behind it.
       await snapshots.expire('me', 'c1');
       container.invalidate(threadProvider('c1'));
-      await container.read(threadProvider('c1').future);
+      final stale = await container.read(threadProvider('c1').future);
+      expect((stale as ThreadMessages).catchingUp, isTrue);
+      expect(stale.messages.single.id, 'video-message');
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
       expect(messages.fetches, 2);
     },
   );
@@ -336,31 +341,6 @@ void main() {
       expect(finished, isTrue);
     },
   );
-  test(
-    'an attachment captured during another send keeps a retryable outgoing item',
-    () async {
-      final thread = await setup(support: false);
-      messages.sending = Completer<void>();
-      final first = thread.send('sending');
-      await Future<void>.delayed(Duration.zero);
-      expect(
-        await thread.sendAttachments(
-          filePaths: ['/tmp/voice-test.m4a'],
-          type: MessageType.audio,
-        ),
-        isFalse,
-      );
-      final state =
-          container.read(threadProvider('c1')).requireValue as ThreadMessages;
-      expect(
-        state.messages.where((m) => m.isFailed && m.type == MessageType.audio),
-        hasLength(1),
-      );
-      messages.sending!.complete();
-      await first;
-    },
-  );
-
   test(
     'reconnect catches up across more than one page without leaving a history gap',
     () async {

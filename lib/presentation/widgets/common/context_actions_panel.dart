@@ -8,6 +8,7 @@ import '../../../config/theme/apple_type.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/platform/platform_ui.dart';
 import '../../pages/conversation_detail/widgets/reaction_bar.dart';
+import '../../pages/conversation_detail/widgets/reaction_picker.dart';
 
 /// Panneau ouvert à l'appui long : aperçu de l'élément, puis ses actions.
 ///
@@ -50,6 +51,16 @@ Future<void> showContextActions({
       return Material(
         type: MaterialType.transparency,
         child: _ActionsPanel(
+          // The full emoji picker opens over the thread once the panel is
+          // closed, from the context that opened the panel.
+          onMoreReactions: onReact == null
+              ? null
+              : () async {
+                  Navigator.of(dialogContext).pop();
+                  if (!context.mounted) return;
+                  final emoji = await showReactionPicker(context);
+                  if (emoji != null) onReact(emoji);
+                },
           preview: preview,
           actions: actions,
           onReact: onReact,
@@ -83,10 +94,12 @@ class _ActionsPanel extends StatelessWidget {
     required this.actions,
     required this.alignEnd,
     this.onReact,
+    this.onMoreReactions,
     this.selectedReaction,
   });
 
   final Widget preview;
+  final VoidCallback? onMoreReactions;
   final List<PlatformMenuAction> actions;
 
   /// Sans callback, la barre de réactions n'est pas montée : on ne réagit pas à
@@ -130,6 +143,7 @@ class _ActionsPanel extends StatelessWidget {
                   if (onReact != null) ...[
                     ReactionBar(
                       selected: selectedReaction,
+                      onMore: onMoreReactions,
                       onSelect: (emoji) {
                         Navigator.of(context).pop();
                         onReact!(emoji);
