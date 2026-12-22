@@ -241,15 +241,40 @@ final class MarkReadUseCaseProvider
 
 String _$markReadUseCaseHash() => r'a8fcf7320583b062a9f3e534392564e29d9495a5';
 
+/// The thread of one conversation.
+///
+/// ## Access is not a given
+///
+/// An admin who has not taken the ticket is **not a participant**: the API
+/// answers "Not a participant in this conversation". That is the normal
+/// state of a ticket waiting in the queue, and the screen must offer to take
+/// it.
+
 @ProviderFor(Thread)
 final threadProvider = ThreadFamily._();
 
+/// The thread of one conversation.
+///
+/// ## Access is not a given
+///
+/// An admin who has not taken the ticket is **not a participant**: the API
+/// answers "Not a participant in this conversation". That is the normal
+/// state of a ticket waiting in the queue, and the screen must offer to take
+/// it.
 final class ThreadProvider extends $AsyncNotifierProvider<Thread, ThreadState> {
+  /// The thread of one conversation.
+  ///
+  /// ## Access is not a given
+  ///
+  /// An admin who has not taken the ticket is **not a participant**: the API
+  /// answers "Not a participant in this conversation". That is the normal
+  /// state of a ticket waiting in the queue, and the screen must offer to take
+  /// it.
   ThreadProvider._({
     required ThreadFamily super.from,
     required String super.argument,
   }) : super(
-         retry: null,
+         retry: _noThreadRetry,
          name: r'threadProvider',
          isAutoDispose: true,
          dependencies: null,
@@ -281,7 +306,16 @@ final class ThreadProvider extends $AsyncNotifierProvider<Thread, ThreadState> {
   }
 }
 
-String _$threadHash() => r'8da7e559c3c57ffe0292b86c4c7efedd06162c1f';
+String _$threadHash() => r'ea49e1d06695e0106eb873a7a503acc6b100ec2f';
+
+/// The thread of one conversation.
+///
+/// ## Access is not a given
+///
+/// An admin who has not taken the ticket is **not a participant**: the API
+/// answers "Not a participant in this conversation". That is the normal
+/// state of a ticket waiting in the queue, and the screen must offer to take
+/// it.
 
 final class ThreadFamily extends $Family
     with
@@ -294,12 +328,21 @@ final class ThreadFamily extends $Family
         > {
   ThreadFamily._()
     : super(
-        retry: null,
+        retry: _noThreadRetry,
         name: r'threadProvider',
         dependencies: null,
         $allTransitiveDependencies: null,
         isAutoDispose: true,
       );
+
+  /// The thread of one conversation.
+  ///
+  /// ## Access is not a given
+  ///
+  /// An admin who has not taken the ticket is **not a participant**: the API
+  /// answers "Not a participant in this conversation". That is the normal
+  /// state of a ticket waiting in the queue, and the screen must offer to take
+  /// it.
 
   ThreadProvider call(String conversationId) =>
       ThreadProvider._(argument: conversationId, from: this);
@@ -307,6 +350,15 @@ final class ThreadFamily extends $Family
   @override
   String toString() => r'threadProvider';
 }
+
+/// The thread of one conversation.
+///
+/// ## Access is not a given
+///
+/// An admin who has not taken the ticket is **not a participant**: the API
+/// answers "Not a participant in this conversation". That is the normal
+/// state of a ticket waiting in the queue, and the screen must offer to take
+/// it.
 
 abstract class _$Thread extends $AsyncNotifier<ThreadState> {
   late final _$args = ref.$arg as String;

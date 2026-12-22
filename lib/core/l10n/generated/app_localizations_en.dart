@@ -711,6 +711,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not save this change on this device.';
 
   @override
+  String inboxToolsArchivedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count conversations archived',
+      one: 'Conversation archived',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String inboxToolsUnarchivedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count conversations unarchived',
+      one: 'Conversation unarchived',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get inboxToolsUndo => 'Undo';
+
+  @override
   String get inboxToolsReadFailed =>
       'Some conversations could not be marked as read. Try again.';
 
@@ -1166,6 +1191,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatDocumentSaved => 'Copy saved.';
 
   @override
+  String get chatMediaSavedToGallery => 'Saved to your photos.';
+
+  @override
+  String get chatGalleryDenied =>
+      'Allow 01 Chat to add to your photos in Settings, then try again.';
+
+  @override
+  String get chatImageSave => 'Download image';
+
+  @override
+  String get chatImageRetry => 'Download';
+
+  @override
+  String get settingsAutoSavePhotos => 'Save received photos';
+
+  @override
   String profilePhotoViewLabel(String name) {
     return 'View $name\'s profile photo';
   }
@@ -1572,4 +1613,49 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatPhotoBlue => 'Blue';
+
+  @override
+  String get reactionsNoRecent => 'No recent emoji';
+
+  @override
+  String get reactionsSearch => 'Search emoji';
+
+  @override
+  String get mediaTitle => 'All media';
+
+  @override
+  String get mediaRecent => 'Recent';
+
+  @override
+  String get mediaLastWeek => 'Last week';
+
+  @override
+  String get mediaThisMonth => 'This month';
+
+  @override
+  String get mediaFilterAll => 'Media';
+
+  @override
+  String get mediaFilterDocs => 'Docs';
+
+  @override
+  String get mediaEmpty => 'Nothing has been shared in this conversation yet.';
+
+  @override
+  String get mediaLoadOlder => 'Load older';
+
+  @override
+  String get contactInfoTitle => 'Contact info';
+
+  @override
+  String get contactCall => 'Call';
+
+  @override
+  String get chatPhotoDeleteText => 'Delete text';
+
+  @override
+  String get avatarCardMessage => 'Send a message';
+
+  @override
+  String get chatTypingLabel => 'Typing…';
 }

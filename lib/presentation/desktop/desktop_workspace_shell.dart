@@ -309,6 +309,7 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                           conversationId: active.conversationId,
                           contactName: active.title,
                           embedded: true,
+                          onOpenConversation: (id, _) => _select(id),
                           onBack: width < WorkspaceBreakpoints.listMin
                               ? () => setState(() => _conversationId = null)
                               : null,

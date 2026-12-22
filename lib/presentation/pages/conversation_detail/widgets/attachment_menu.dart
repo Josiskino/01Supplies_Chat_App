@@ -10,7 +10,26 @@ import '../../../../core/utils/document_attachment_policy.dart';
 import '../../../../core/utils/localization_helper.dart';
 import '../../../../core/utils/video_attachment_policy.dart';
 
-typedef AttachmentChoice = ({String label, IconData icon, VoidCallback action});
+typedef AttachmentChoice = ({
+  String label,
+  IconData icon,
+  Color color,
+  VoidCallback action,
+});
+
+/// One colour per kind of attachment, so that each action is found by its
+/// colour as much as by its icon. A single brand colour on every icon made
+/// the grid read as one block.
+abstract final class AttachmentColors {
+  static const gallery = Color(0xFF007BFC);
+  static const camera = Color(0xFFFF2E74);
+  static const document = Color(0xFF7F66FF);
+  static const video = Color(0xFFE8505B);
+  static const location = Color(0xFF1DAA61);
+  static const liveLocation = Color(0xFF00A5A0);
+  static const contact = Color(0xFF009DE2);
+  static const scan = Color(0xFFFF8A00);
+}
 
 /// A scrollable grid avoids pushing the last actions below the bottom-sheet
 /// limit as the available attachment types grow.
@@ -22,60 +41,77 @@ class AttachmentMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final dark = theme.brightness == Brightness.dark;
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              LocalizationHelper.of(context).chatAttachTitle,
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: DesignTokens.spaceM),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
-                final columns = (constraints.maxWidth / (98 * scale))
-                    .floor()
-                    .clamp(1, 4);
-                return Wrap(
-                  children: [
-                    for (final choice in choices)
-                      SizedBox(
-                        width: constraints.maxWidth / columns,
-                        child: InkWell(
-                          onTap: () => Navigator.of(context).pop(choice.action),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 12,
-                              horizontal: 4,
-                            ),
-                            child: Column(
-                              children: [
-                                Icon(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+        child: Semantics(
+          label: LocalizationHelper.of(context).chatAttachTitle,
+          container: true,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final scale = MediaQuery.textScalerOf(context).scale(13) / 13;
+              final columns = (constraints.maxWidth / (86 * scale))
+                  .floor()
+                  .clamp(1, 4);
+              return Wrap(
+                runSpacing: 6,
+                children: [
+                  for (final choice in choices)
+                    SizedBox(
+                      width: constraints.maxWidth / columns,
+                      child: InkWell(
+                        onTap: () => Navigator.of(context).pop(choice.action),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: 10,
+                            horizontal: 4,
+                          ),
+                          child: Column(
+                            children: [
+                              Container(
+                                width: 64,
+                                height: 44,
+                                decoration: BoxDecoration(
+                                  color: dark
+                                      ? Colors.white.withValues(alpha: .06)
+                                      : Colors.white,
+                                  borderRadius: BorderRadius.circular(22),
+                                  border: Border.all(
+                                    color: theme.colorScheme.onSurface
+                                        .withValues(alpha: dark ? .14 : .1),
+                                  ),
+                                ),
+                                child: Icon(
                                   choice.icon,
-                                  size: 26,
-                                  color: theme.colorScheme.primary,
+                                  size: 24,
+                                  color: choice.color,
                                 ),
-                                const SizedBox(height: DesignTokens.spaceS),
-                                Text(
-                                  choice.label,
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.labelMedium,
+                              ),
+                              const SizedBox(height: DesignTokens.spaceS),
+                              Text(
+                                choice.label,
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: DesignTokens.getTextColorWithOpacity(
+                                    context,
+                                    0.8,
+                                  ),
+                                  fontWeight: FontWeight.w500,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                  ],
-                );
-              },
-            ),
-          ],
+                    ),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );

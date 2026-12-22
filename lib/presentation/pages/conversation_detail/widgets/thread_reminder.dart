@@ -9,6 +9,7 @@ import '../../../../core/services/push_local_notifications.dart';
 import '../../../../core/services/push_session_store.dart';
 import '../../../../core/services/thread_reminder_service.dart';
 import '../../../../core/utils/localization_helper.dart';
+import '../../../widgets/common/app_date_picker.dart';
 
 enum _Choice { short, hour, tomorrow, custom, clear }
 
@@ -155,8 +156,8 @@ Future<void> showThreadReminder(
 
 Future<DateTime?> _chooseDateTime(BuildContext context, DateTime now) async {
   final initial = now.add(const Duration(hours: 1));
-  final date = await showDatePicker(
-    context: context,
+  final date = await showAppDatePicker(
+    context,
     firstDate: now,
     initialDate: initial,
     lastDate: DateTime(now.year + 5, now.month, now.day),

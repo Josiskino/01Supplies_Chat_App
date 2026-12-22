@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 
 import '../../../data/models/messaging/message_model.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
+import '../../storage/chat_storage.dart';
 
 final threadSnapshotStoreProvider = Provider<ThreadSnapshotStore>(
   (_) => ThreadSnapshotStore(),
@@ -25,16 +25,41 @@ class ThreadSnapshot {
   final String? readId;
 }
 
-/// A bounded, account-scoped cache for server-confirmed messages.
+/// The local history of every thread opened on this device, per account.
+///
+/// A thread is fetched from the server once, the first time it is opened.
+/// From then on everything it receives is added here, by the open thread or
+/// by the realtime events of the inbox, and older pages read while scrolling
+/// up are kept too: nothing is trimmed, so that the thread opens from the
+/// device and the server is only asked for what is missing.
 class ThreadSnapshotStore {
   ThreadSnapshotStore({Future<Directory> Function()? root})
-    : _root = root ?? getTemporaryDirectory;
+    : _root = root ?? _permanentRoot;
 
-  static const freshness = Duration(minutes: 2);
-  static const _maxMessages = 150;
-  static const _maxThreads = 60;
+  static const _folder = 'chat_threads_v1';
+
+  static Future<Directory> _permanentRoot() async {
+    final root = await chatStorageRoot();
+    await adoptLegacyFolder(root, _folder);
+    return root;
+  }
+
+  /// Threads held in memory, to open in their first frame. The disk keeps
+  /// them all.
+  static const _memoryThreads = 60;
   final Future<Directory> Function() _root;
   Future<void> _pending = Future<void>.value();
+
+  /// Resolved once, so that [peek] can name a file without awaiting.
+  Directory? _rootDirectory;
+
+  /// Snapshots already read or written, keyed by file path, most recent last.
+  ///
+  /// A thread opened from here is painted in its very first frame. Read from
+  /// disk, even a fast load leaves a frame without messages, and the screen
+  /// showed a spinner during the opening transition of a thread seen seconds
+  /// earlier.
+  final Map<String, ThreadSnapshot> _memory = {};
 
   static String scope(String value) => base64Url.encode(utf8.encode(value));
 
@@ -42,10 +67,30 @@ class ThreadSnapshotStore {
       '${scope(owner)}.${scope(thread)}';
 
   Future<File> _file(String owner, String thread) async {
-    final root = await _root();
-    return File(
-      '${root.path}/chat_threads_v1/${scope(owner)}/${scope(thread)}.json',
-    );
+    final root = _rootDirectory ??= await _root();
+    return File(_path(root, owner, thread));
+  }
+
+  static String _path(Directory root, String owner, String thread) =>
+      '${root.path}/$_folder/${scope(owner)}/${scope(thread)}.json';
+
+  /// The snapshot of a thread, if this session already read or wrote it.
+  ///
+  /// Synchronous on purpose: it lets a thread open without a loading frame.
+  /// A null answer only means "not in memory"; [load] still checks the disk.
+  ThreadSnapshot? peek(String owner, String thread) {
+    final root = _rootDirectory;
+    if (root == null) return null;
+    return _memory[_path(root, owner, thread)];
+  }
+
+  void _remember(String path, ThreadSnapshot? snapshot) {
+    _memory.remove(path);
+    if (snapshot == null) return;
+    _memory[path] = snapshot;
+    while (_memory.length > _memoryThreads) {
+      _memory.remove(_memory.keys.first);
+    }
   }
 
   Future<T?> _run<T>(Future<T> Function() operation) {
@@ -61,18 +106,23 @@ class ThreadSnapshotStore {
   }
 
   Future<ThreadSnapshot?> _read(File file) async {
-    if (!await file.exists()) return null;
+    if (!await file.exists()) {
+      _remember(file.path, null);
+      return null;
+    }
     final json = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
     final messages = (json['messages'] as List)
         .cast<Map<String, dynamic>>()
         .map((item) => MessageModel.fromJson(item).toEntity())
         .toList();
-    return ThreadSnapshot(
+    final snapshot = ThreadSnapshot(
       messages,
       DateTime.tryParse(json['validatedAt']?.toString() ?? ''),
       json['hasMore'] == true,
       json['readId'] as String?,
     );
+    _remember(file.path, snapshot);
+    return snapshot;
   }
 
   Future<ThreadSnapshot?> load(String owner, String thread) =>
@@ -92,19 +142,15 @@ class ThreadSnapshotStore {
           .where((m) => !m.isPending && !m.isFailed)
           .toList();
       if (previous == null && validatedAt == null) return;
-      final removed = confirmed.length > _maxMessages;
       await _write(
         file,
         ThreadSnapshot(
-          removed
-              ? confirmed.sublist(confirmed.length - _maxMessages)
-              : confirmed,
+          confirmed,
           validatedAt ?? previous?.validatedAt,
-          hasMore || removed,
+          hasMore,
           previous?.readId,
         ),
       );
-      if (previous == null) await _prune(file);
     });
   }
 
@@ -112,11 +158,10 @@ class ThreadSnapshotStore {
       _update(owner, message.conversationId, (snapshot) {
         if (snapshot.messages.any((m) => m.id == message.id)) return null;
         final messages = [...snapshot.messages, message]..sort(compareMessages);
-        final removed = messages.length > _maxMessages;
         return ThreadSnapshot(
-          removed ? messages.sublist(messages.length - _maxMessages) : messages,
+          messages,
           snapshot.validatedAt,
-          snapshot.hasMore || removed,
+          snapshot.hasMore,
           snapshot.readId,
         );
       }, createIfMissing: true);
@@ -136,6 +181,7 @@ class ThreadSnapshotStore {
   Future<void> remove(String owner, String thread) async {
     await _run(() async {
       final file = await _file(owner, thread);
+      _remember(file.path, null);
       if (await file.exists()) await file.delete();
     });
   }
@@ -155,7 +201,6 @@ class ThreadSnapshotStore {
       );
       if (next == null) return;
       await _write(file, next);
-      if (snapshot == null) await _prune(file);
     });
   }
 
@@ -179,27 +224,6 @@ class ThreadSnapshotStore {
       }),
     );
     await partial.rename(file.path);
-  }
-
-  Future<void> _prune(File newest) async {
-    final files = await newest.parent
-        .list()
-        .where(
-          (item) =>
-              item is File &&
-              item.path.endsWith('.json') &&
-              item.path != newest.path,
-        )
-        .cast<File>()
-        .toList();
-    if (files.length < _maxThreads) return;
-    final dated = await Future.wait([
-      for (final file in files)
-        file.lastModified().then((time) => (file, time)),
-    ]);
-    dated.sort((a, b) => b.$2.compareTo(a.$2));
-    for (final (file, _) in dated.skip(_maxThreads - 1)) {
-      await file.delete();
-    }
+    _remember(file.path, snapshot);
   }
 }

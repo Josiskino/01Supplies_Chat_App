@@ -1,11 +1,15 @@
 import 'dart:io';
 
+import 'dart:ui' show Rect;
+
 import 'package:dio/dio.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../storage/chat_storage.dart';
 import '../utils/app_logger.dart';
 
 /// Why a document could not be downloaded, opened or saved.
@@ -21,7 +25,38 @@ enum DocumentFailureKind {
 
   /// The file could not be written locally.
   storage,
+
+  /// The user refused access to the photo library.
+  galleryDenied,
 }
+
+/// What became of a file the user asked to keep.
+enum KeptFile {
+  /// Copied where the user chose (desktop save dialog).
+  saved,
+
+  /// Added to the device's photo library.
+  savedToGallery,
+
+  /// Handed to the share sheet, where the user picks where it goes.
+  shared,
+
+  /// The user closed the dialog or the share sheet.
+  cancelled,
+}
+
+/// Writes a picture or a video into the device's photo library.
+typedef GalleryWriter = Future<void> Function(String path, {bool isVideo});
+
+/// Opens the platform share sheet on a file, and reports whether the user
+/// picked a destination.
+typedef FileSharer =
+    Future<bool> Function(
+      String path, {
+      required String name,
+      String? mimeType,
+      Rect? origin,
+    });
 
 class DocumentFileException implements Exception {
   const DocumentFileException(this.kind, [this.cause]);
@@ -37,8 +72,8 @@ class DocumentFileException implements Exception {
 /// Attachment URLs are short-lived signed links to private storage. Handing
 /// them to a browser worked poorly: the link could already be expired, and
 /// mobile browsers download a PDF instead of showing it. The file is
-/// therefore downloaded into the app's temporary directory (no extra storage
-/// permission or sandbox entitlement needed), then:
+/// therefore downloaded into the app's own storage and kept for good (no
+/// extra storage permission or sandbox entitlement needed), then:
 /// - mobile: opened with the system viewer (`open_filex`, FileProvider on
 ///   Android, document interaction controller on iOS);
 /// - desktop: opened with the default application through a `file:` URL, and
@@ -50,9 +85,16 @@ class DocumentFileService {
     required this.isDesktop,
     Dio? dio,
     Future<Directory> Function()? cacheRoot,
+    GalleryWriter? gallery,
+    FileSharer? share,
   }) : _dio =
            dio ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 15))),
-       _cacheRoot = cacheRoot ?? getTemporaryDirectory;
+       _cacheRoot = cacheRoot ?? _permanentRoot,
+       _gallery = gallery ?? _writeToGallery,
+       _share = share ?? _shareFile;
+
+  final GalleryWriter _gallery;
+  final FileSharer _share;
 
   final bool isDesktop;
 
@@ -60,6 +102,17 @@ class DocumentFileService {
   /// the API bearer token to the storage host would leak it.
   final Dio _dio;
   final Future<Directory> Function() _cacheRoot;
+  Future<Directory>? _resolvedRoot;
+
+  /// Received files are kept for good, like the thread history: a file is
+  /// downloaded once, then opened or played from the device.
+  static Future<Directory> _permanentRoot() async {
+    final root = await chatStorageRoot();
+    await adoptLegacyFolder(root, 'chat_documents');
+    await adoptLegacyFolder(root, 'chat_playback');
+    return root;
+  }
+
   final _logger = AppLogger();
   final _playbackDownloads = <String, Future<File>>{};
 
@@ -112,7 +165,7 @@ class DocumentFileService {
 
     final Directory folder;
     try {
-      final root = await _cacheRoot();
+      final root = await (_resolvedRoot ??= _cacheRoot());
       final namespace = playbackScope == null
           ? 'chat_documents'
           : 'chat_playback/${safeFileName(playbackScope)}';
@@ -227,7 +280,6 @@ class DocumentFileService {
         await fetch(fresh);
       }
       await partial.rename(target.path);
-      if (cacheForPlayback) await _prunePlayback(target);
       return target;
     } on DocumentFileException {
       rethrow;
@@ -244,34 +296,8 @@ class DocumentFileService {
       try {
         if (await partial.exists()) await partial.delete();
       } on FileSystemException {
-        // The platform may already have reclaimed the temporary directory.
+        // Another reader may already have removed the partial file.
       }
-    }
-  }
-
-  Future<void> _prunePlayback(File newest) async {
-    const maxBytes = 250 * 1024 * 1024;
-    try {
-      final root = newest.parent.parent.parent;
-      final files = <(File, FileStat)>[];
-      await for (final item in root.list(recursive: true, followLinks: false)) {
-        if (item is File &&
-            item.path != newest.path &&
-            !item.path.endsWith('.part')) {
-          files.add((item, await item.stat()));
-        }
-      }
-      files.sort((a, b) => b.$2.modified.compareTo(a.$2.modified));
-      var bytes = await newest.length();
-      for (final (file, stat) in files) {
-        if (bytes + stat.size <= maxBytes) {
-          bytes += stat.size;
-        } else {
-          await file.delete();
-        }
-      }
-    } on FileSystemException {
-      // Another reader or the platform may have removed an entry.
     }
   }
 
@@ -301,6 +327,84 @@ class DocumentFileService {
           result.message,
         );
     }
+  }
+
+  /// Keeps a copy of a received file outside the app, the way each platform
+  /// expects it:
+  /// - desktop: a save dialog;
+  /// - mobile, pictures and videos: the photo library, like other messengers;
+  /// - mobile, other documents: the share sheet, which offers "Save to Files"
+  ///   on iOS and the installed file managers and storage apps on Android.
+  ///
+  /// [origin] anchors the share sheet's popover on iPad.
+  Future<KeptFile> keep(
+    File file, {
+    required String name,
+    String? mimeType,
+    Rect? origin,
+  }) async {
+    if (isDesktop) {
+      return await saveCopy(file, suggestedName: name) == null
+          ? KeptFile.cancelled
+          : KeptFile.saved;
+    }
+    final type = (mimeType ?? '').toLowerCase();
+    final isVideo = type.startsWith('video/');
+    if (type.startsWith('image/') || isVideo) {
+      try {
+        await _gallery(file.path, isVideo: isVideo);
+        return KeptFile.savedToGallery;
+      } on DocumentFileException {
+        rethrow;
+      } catch (e) {
+        throw DocumentFileException(DocumentFailureKind.storage, e);
+      }
+    }
+    try {
+      final shared = await _share(
+        file.path,
+        name: safeFileName(name),
+        mimeType: mimeType,
+        origin: origin,
+      );
+      return shared ? KeptFile.shared : KeptFile.cancelled;
+    } catch (e) {
+      throw DocumentFileException(DocumentFailureKind.storage, e);
+    }
+  }
+
+  static Future<void> _writeToGallery(
+    String path, {
+    bool isVideo = false,
+  }) async {
+    if (!await Gal.hasPermission() && !await Gal.requestPermission()) {
+      throw const DocumentFileException(DocumentFailureKind.galleryDenied);
+    }
+    try {
+      isVideo ? await Gal.putVideo(path) : await Gal.putImage(path);
+    } on GalException catch (e) {
+      throw DocumentFileException(
+        e.type == GalExceptionType.permissionDenied
+            ? DocumentFailureKind.galleryDenied
+            : DocumentFailureKind.storage,
+        e,
+      );
+    }
+  }
+
+  static Future<bool> _shareFile(
+    String path, {
+    required String name,
+    String? mimeType,
+    Rect? origin,
+  }) async {
+    final result = await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(path, name: name, mimeType: mimeType)],
+        sharePositionOrigin: origin,
+      ),
+    );
+    return result.status != ShareResultStatus.dismissed;
   }
 
   /// Desktop only: asks where to save a copy of [file].

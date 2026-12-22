@@ -231,6 +231,35 @@ void main() {
     expect(find.byType(ConversationRow), findsNWidgets(2));
   });
 
+  testWidgets('archiving offers an undo that brings the conversation back', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tap(tester, find.byTooltip('Sélectionner'));
+    await tap(tester, find.text('Ama'));
+    await tap(tester, find.byTooltip('Archiver'));
+    expect(find.text('Discussion archivée'), findsOneWidget);
+    expect(container.read(inboxToolsProvider).archived, {'Ama'});
+    // The list no longer shows the archived conversation.
+    expect(find.widgetWithText(ConversationRow, 'Ama'), findsNothing);
+
+    await tap(tester, find.widgetWithText(SnackBarAction, 'Annuler'));
+    expect(container.read(inboxToolsProvider).archived, isEmpty);
+    expect(find.widgetWithText(ConversationRow, 'Ama'), findsOneWidget);
+  });
+
+  testWidgets('the archive undo message goes away by itself', (tester) async {
+    await pump(tester);
+    await tap(tester, find.byTooltip('Sélectionner'));
+    await tap(tester, find.text('Nora'));
+    await tap(tester, find.byTooltip('Archiver'));
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    expect(container.read(inboxToolsProvider).archived, {'Nora'});
+  });
+
   testWidgets('manual unread is a reminder and is cleared on open', (
     tester,
   ) async {

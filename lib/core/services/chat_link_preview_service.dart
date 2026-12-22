@@ -6,6 +6,7 @@ import 'package:geocoding/geocoding.dart';
 import '../utils/chat_link.dart';
 import '../utils/chat_link_metadata.dart';
 import '../utils/chat_location_message.dart';
+import 'link_preview_store.dart';
 import 'public_preview_client.dart';
 
 class ChatPreviewData {
@@ -34,8 +35,21 @@ class ChatLinkPreviewService {
   ChatLinkPreviewService({
     PreviewFetch fetch = PublicPreviewClient.fetch,
     Future<MapPoint?> Function(String) locate = _locate,
+    LinkPreviewStore? store,
   }) : _fetch = fetch,
-       _locatePlace = locate;
+       _locatePlace = locate,
+       _store = store;
+
+  /// Survives restarts; `null` keeps previews in memory only (tests).
+  final LinkPreviewStore? _store;
+
+  /// How long a loaded preview is reused from memory. Page metadata hardly
+  /// changes, and refetching it made every bubble with a link redraw its
+  /// preview each time a thread was opened.
+  static const memoryTtl = Duration(hours: 12);
+
+  /// A page that returned nothing is retried after this delay only.
+  static const missingTtl = Duration(minutes: 5);
 
   final Future<MapPoint?> Function(String) _locatePlace;
 
@@ -58,29 +72,54 @@ class ChatLinkPreviewService {
   final _cache = <Uri, ({DateTime expiry, ChatPreviewData? data})>{};
   int _bytes = 0;
 
-  /// The draft, the optimistic message and the delivered message share one
-  /// request. No preview metadata is appended to message content or saved.
-  Future<ChatPreviewData?> load(Uri uri) {
+  /// The preview already in memory, read synchronously so a bubble shows it
+  /// on its first frame instead of growing once a future completes (which
+  /// also shifted the reversed thread under the reader).
+  ///
+  /// [isCached] tells a known absence (`null` data) from an unknown URL.
+  ({bool isCached, ChatPreviewData? data}) peek(Uri uri) {
     final cached = _cache[uri];
-    if (cached != null && cached.expiry.isAfter(DateTime.now())) {
-      return Future.value(cached.data);
+    if (cached == null || !cached.expiry.isAfter(DateTime.now())) {
+      return (isCached: false, data: null);
     }
-    return _pending.putIfAbsent(
-      uri,
-      () => _load(uri).then((data) {
-        _pending.remove(uri);
-        _evict(uri);
-        _bytes += data?.image?.length ?? 0;
-        final ttl = data?.image == null
-            ? const Duration(seconds: 30)
-            : const Duration(minutes: 15);
-        _cache[uri] = (expiry: DateTime.now().add(ttl), data: data);
-        while (_cache.length > 48 || _bytes > 12 * 1024 * 1024) {
-          _evict(_cache.keys.first);
+    // Most recently used last: eviction takes the oldest first.
+    _cache
+      ..remove(uri)
+      ..[uri] = cached;
+    return (isCached: true, data: cached.data);
+  }
+
+  /// The draft, the optimistic message and the delivered message share one
+  /// request. No preview metadata is appended to message content; the
+  /// preview itself is kept in memory, then on disk.
+  Future<ChatPreviewData?> load(Uri uri) {
+    final cached = peek(uri);
+    if (cached.isCached) return Future.value(cached.data);
+    return _pending.putIfAbsent(uri, () async {
+      try {
+        final stored = await _store?.read(uri);
+        if (stored != null) {
+          _remember(uri, stored);
+          return stored;
         }
+        final data = await _load(uri);
+        _remember(uri, data);
+        if (data != null) unawaited(_store?.write(uri, data));
         return data;
-      }),
-    );
+      } finally {
+        _pending.remove(uri);
+      }
+    });
+  }
+
+  void _remember(Uri uri, ChatPreviewData? data) {
+    _evict(uri);
+    _bytes += data?.image?.length ?? 0;
+    final ttl = data == null ? missingTtl : memoryTtl;
+    _cache[uri] = (expiry: DateTime.now().add(ttl), data: data);
+    while (_cache.length > 120 || _bytes > 24 * 1024 * 1024) {
+      _evict(_cache.keys.first);
+    }
   }
 
   void _evict(Uri uri) {

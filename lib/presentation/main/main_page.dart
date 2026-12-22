@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/theme/app_colors.dart';
+import '../../core/providers/messaging/thread_prefetch.dart';
 import '../../core/calls/agent_calls.dart';
 import '../../core/platform/platform_ui.dart';
 import '../../core/platform/app_platform.dart';
@@ -68,6 +69,8 @@ class _MainPageState extends ConsumerState<MainPage> with RestorationMixin {
   @override
   Widget build(BuildContext context) {
     ref.listen(mainTabProvider, (_, next) => _restoredTab.value = next);
+    // Keeps the latest threads ready to open without a loading frame.
+    ref.watch(threadPrefetcherProvider);
     final isDarkMode = Theme.of(context).brightness == Brightness.dark;
     final l10n = LocalizationHelper.of(context);
     final requestedIndex = ref.watch(mainTabProvider);

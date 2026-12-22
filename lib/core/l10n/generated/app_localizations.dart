@@ -1370,6 +1370,24 @@ abstract class AppLocalizations {
   /// **'Impossible d’enregistrer cette modification sur cet appareil.'**
   String get inboxToolsSaveFailed;
 
+  /// No description provided for @inboxToolsArchivedCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Discussion archivée} other{{count} discussions archivées}}'**
+  String inboxToolsArchivedCount(int count);
+
+  /// No description provided for @inboxToolsUnarchivedCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Discussion désarchivée} other{{count} discussions désarchivées}}'**
+  String inboxToolsUnarchivedCount(int count);
+
+  /// No description provided for @inboxToolsUndo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Annuler'**
+  String get inboxToolsUndo;
+
   /// No description provided for @inboxToolsReadFailed.
   ///
   /// In fr, this message translates to:
@@ -2228,6 +2246,36 @@ abstract class AppLocalizations {
   /// **'Copie enregistrée.'**
   String get chatDocumentSaved;
 
+  /// No description provided for @chatMediaSavedToGallery.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistré dans vos photos.'**
+  String get chatMediaSavedToGallery;
+
+  /// No description provided for @chatGalleryDenied.
+  ///
+  /// In fr, this message translates to:
+  /// **'Autorisez 01 Chat à ajouter des photos dans les Réglages, puis réessayez.'**
+  String get chatGalleryDenied;
+
+  /// No description provided for @chatImageSave.
+  ///
+  /// In fr, this message translates to:
+  /// **'Télécharger l’image'**
+  String get chatImageSave;
+
+  /// No description provided for @chatImageRetry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Télécharger'**
+  String get chatImageRetry;
+
+  /// No description provided for @settingsAutoSavePhotos.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrer les photos reçues'**
+  String get settingsAutoSavePhotos;
+
   /// No description provided for @profilePhotoViewLabel.
   ///
   /// In fr, this message translates to:
@@ -2959,6 +3007,96 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Bleu'**
   String get chatPhotoBlue;
+
+  /// No description provided for @reactionsNoRecent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun emoji récent'**
+  String get reactionsNoRecent;
+
+  /// No description provided for @reactionsSearch.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rechercher un emoji'**
+  String get reactionsSearch;
+
+  /// No description provided for @mediaTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tous les médias'**
+  String get mediaTitle;
+
+  /// No description provided for @mediaRecent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Récents'**
+  String get mediaRecent;
+
+  /// No description provided for @mediaLastWeek.
+  ///
+  /// In fr, this message translates to:
+  /// **'La semaine dernière'**
+  String get mediaLastWeek;
+
+  /// No description provided for @mediaThisMonth.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce mois-ci'**
+  String get mediaThisMonth;
+
+  /// No description provided for @mediaFilterAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Médias'**
+  String get mediaFilterAll;
+
+  /// No description provided for @mediaFilterDocs.
+  ///
+  /// In fr, this message translates to:
+  /// **'Docs'**
+  String get mediaFilterDocs;
+
+  /// No description provided for @mediaEmpty.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rien n’a encore été partagé dans cette discussion.'**
+  String get mediaEmpty;
+
+  /// No description provided for @mediaLoadOlder.
+  ///
+  /// In fr, this message translates to:
+  /// **'Charger les plus anciens'**
+  String get mediaLoadOlder;
+
+  /// No description provided for @contactInfoTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Infos du contact'**
+  String get contactInfoTitle;
+
+  /// No description provided for @contactCall.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appel'**
+  String get contactCall;
+
+  /// No description provided for @chatPhotoDeleteText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer le texte'**
+  String get chatPhotoDeleteText;
+
+  /// No description provided for @avatarCardMessage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer un message'**
+  String get avatarCardMessage;
+
+  /// Spoken label of the bubble shown while the other side types.
+  ///
+  /// In fr, this message translates to:
+  /// **'En train d’écrire…'**
+  String get chatTypingLabel;
 }
 
 class _AppLocalizationsDelegate

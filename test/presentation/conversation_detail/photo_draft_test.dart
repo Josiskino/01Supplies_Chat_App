@@ -134,11 +134,14 @@ void main() {
       Future<void> open() async {
         await tester.runAsync(() async {
           await tester.tap(find.text('Open preview'));
-          final send = find.widgetWithText(FilledButton, 'Send');
+          final send = find.ancestor(
+            of: find.byIcon(Icons.send_rounded),
+            matching: find.byType(IconButton),
+          );
           for (var i = 0; i < 100; i++) {
             await tester.pump(const Duration(milliseconds: 50));
             if (send.evaluate().isNotEmpty &&
-                tester.widget<FilledButton>(send).onPressed != null) {
+                tester.widget<IconButton>(send).onPressed != null) {
               return;
             }
             await Future<void>.delayed(const Duration(milliseconds: 10));
@@ -159,19 +162,31 @@ void main() {
       }
 
       await open();
-      expect(find.text('Photo preview'), findsOneWidget);
+      expect(find.byTooltip('Photo quality'), findsOneWidget);
       expect(results, isEmpty);
       await close(find.byTooltip('Cancel'));
       expect(results, [null]);
 
       await open();
+      // A text box can be deleted, and leaves the photo unmarked.
+      await tester.tap(find.byTooltip('Edit photo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Text'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Gate B');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Delete text'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TextField), findsNothing);
+      await tester.tap(find.byTooltip('Apply edits'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Photo quality'));
       await tester.pumpAndSettle();
       expect(find.text('Data saver'), findsOneWidget);
       await tester.tap(find.text('High quality'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), '  Receipt  ');
-      await close(find.widgetWithText(FilledButton, 'Send'));
+      await close(find.byTooltip('Send'));
       expect(results.last?.paths, [source.path]);
       expect(results.last?.caption, 'Receipt');
     },

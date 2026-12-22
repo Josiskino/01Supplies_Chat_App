@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../../config/theme/widgets/popup_menu_theme.dart';
 import '../../../../core/utils/localization_helper.dart';
 import 'photo_markup.dart';
 
@@ -21,6 +24,10 @@ class PhotoDraftScreen extends StatefulWidget {
 }
 
 class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
+  /// Quiet grey of the editor's own controls, which must not compete with
+  /// the photo.
+  static const _control = Color(0xFFA3A3A0);
+  static const _field = Color(0xFF262624);
   static const _colors = [
     Color(0xFFFFFFFF),
     Color(0xFF18181B),
@@ -113,11 +120,13 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
   }
 
   void _chooseTool(PhotoTool tool) {
+    // Leaving the text tool keeps what was typed rather than losing it.
+    if (_textBounds != null && tool != PhotoTool.text) _placeText();
     _textFocus.unfocus();
     setState(() {
       _tool = tool;
       if (tool == PhotoTool.text) {
-        _textBounds = _initialTextBounds;
+        _textBounds ??= _initialTextBounds;
       } else {
         _textBounds = null;
         _text.clear();
@@ -142,6 +151,39 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
       _text.clear();
     });
     _textFocus.unfocus();
+  }
+
+  /// Drops the text being edited; a text placed earlier and reopened is
+  /// removed from the photo.
+  void _discardText() {
+    _textFocus.unfocus();
+    setState(() {
+      _textBounds = null;
+      _tool = PhotoTool.pen;
+      _text.clear();
+    });
+  }
+
+  /// Reopens the placed text under [position], if any, for editing, moving
+  /// or deleting.
+  bool _pickText(Offset position, Size size) {
+    for (var i = _draft.length - 1; i >= 0; i--) {
+      final mark = _draft[i];
+      if (mark is! PhotoText ||
+          !mark.layoutOn(size).inflate(8).contains(position)) {
+        continue;
+      }
+      setState(() {
+        _draft = [..._draft]..removeAt(i);
+        _tool = PhotoTool.text;
+        _color = mark.color;
+        _textBounds = mark.bounds;
+        _text.text = mark.text;
+      });
+      _textFocus.requestFocus();
+      return true;
+    }
+    return false;
   }
 
   void _moveText(Offset delta, Size size) {
@@ -222,17 +264,86 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
     }
   }
 
+  /// The editor stays dark whatever the app theme, like a camera roll.
+  ThemeData _editorTheme(BuildContext context) {
+    // Built from the app theme rather than from the dark theme, to keep the
+    // fonts already loaded and avoid rebuilding a full theme on each frame.
+    final app = Theme.of(context);
+    const icons = IconThemeData(color: _control);
+    return ThemeData(
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.dark(
+        primary: app.colorScheme.primary,
+        onPrimary: Colors.white,
+        primaryContainer: const Color(0xFF352675),
+        onPrimaryContainer: const Color(0xFFB3C7FF),
+        surface: const Color(0xFF1C1C1B),
+        error: app.colorScheme.error,
+      ),
+      textTheme: app.textTheme.apply(
+        bodyColor: Colors.white,
+        displayColor: Colors.white,
+      ),
+      popupMenuTheme: TPopupMenuTheme.dark,
+      scaffoldBackgroundColor: Colors.black,
+      iconTheme: icons,
+      appBarTheme: const AppBarTheme(
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        backgroundColor: Colors.black,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: _control,
+        iconTheme: icons,
+        actionsIconTheme: icons,
+        // The app paints its status bar in the light app bar colour; the
+        // editor needs it black, with light icons.
+        systemOverlayStyle: SystemUiOverlayStyle(
+          statusBarColor: Colors.black,
+          statusBarIconBrightness: Brightness.light,
+          statusBarBrightness: Brightness.dark,
+          systemNavigationBarColor: Colors.black,
+          systemNavigationBarIconBrightness: Brightness.light,
+        ),
+      ),
+    );
+  }
+
+  /// Lays [child] out in its place but paints it above the keyboard, so that
+  /// the photo keeps its size while typing.
+  Widget _aboveKeyboard(Widget child, {bool opaque = true}) {
+    final media = MediaQuery.of(context);
+    final lift = math.max(
+      0.0,
+      media.viewInsets.bottom - media.viewPadding.bottom,
+    );
+    return Transform.translate(
+      offset: Offset(0, -lift),
+      child: opaque ? ColoredBox(color: Colors.black, child: child) : child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    return Theme(
+      data: _editorTheme(context),
+      child: Builder(builder: _page),
+    );
+  }
+
+  Widget _page(BuildContext context) {
     final l10n = LocalizationHelper.of(context);
     final theme = Theme.of(context);
     final image = _image;
+    final canSend = !_saving && image != null && _invalidPhotos.isEmpty;
     return PopScope(
       canPop: !_saving && !_editing,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _editing) _endEdit(apply: false);
       },
       child: Scaffold(
+        // The keyboard covers the bottom of the photo instead of shrinking
+        // it: the bars below are lifted above it by [_aboveKeyboard].
+        resizeToAvoidBottomInset: false,
         appBar: AppBar(
           leading: IconButton(
             tooltip: l10n.cancel,
@@ -241,18 +352,16 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
                 : _editing
                 ? () => _endEdit(apply: false)
                 : () => context.pop(),
-            icon: const Icon(Icons.close),
+            icon: const Icon(Icons.close_rounded),
           ),
-          title: Text(_editing ? l10n.chatPhotoEdit : l10n.chatPhotoPreview),
           actions: [
             if (!_editing)
               PopupMenuButton<bool>(
                 tooltip: l10n.composeToolsPhotoQuality,
                 enabled: !_saving,
                 initialValue: _dataSaver,
-                icon: Icon(
-                  _dataSaver ? Icons.data_saver_on : Icons.hd_outlined,
-                ),
+                icon: Icon(_dataSaver ? Icons.sd_outlined : Icons.hd_outlined),
+                position: PopupMenuPosition.under,
                 onSelected: (choice) => setState(() => _dataSaver = choice),
                 itemBuilder: (_) => [
                   for (final (value, label, hint) in [
@@ -269,23 +378,35 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
                   ])
                     PopupMenuItem(
                       value: value,
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      height: 64,
                       child: Row(
                         children: [
-                          SizedBox(
-                            width: 32,
-                            child: _dataSaver == value
-                                ? const Icon(Icons.check, size: 20)
-                                : null,
-                          ),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(label),
-                                Text(hint, style: theme.textTheme.bodySmall),
+                                const SizedBox(height: 2),
+                                Text(
+                                  hint,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: _control,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
+                          if (_dataSaver == value)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: Icon(
+                                Icons.check_rounded,
+                                size: 20,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -294,10 +415,11 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
             if (_editing)
               IconButton(
                 tooltip: l10n.chatPhotoApply,
-                onPressed: _textBounds == null
-                    ? () => _endEdit(apply: true)
-                    : null,
-                icon: const Icon(Icons.check),
+                onPressed: () {
+                  _placeText();
+                  _endEdit(apply: true);
+                },
+                icon: const Icon(Icons.check_rounded),
               )
             else
               IconButton(
@@ -305,81 +427,118 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
                 onPressed: image != null && !_saving ? _beginEdit : null,
                 icon: const Icon(Icons.edit_outlined),
               ),
+            const SizedBox(width: 4),
           ],
         ),
-        body: SafeArea(
-          top: false,
+        body: Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewPaddingOf(context).bottom,
+          ),
           child: Column(
             children: [
-              if (_saving) const LinearProgressIndicator(),
+              if (_saving) const LinearProgressIndicator(minHeight: 2),
               Expanded(
-                child: ColoredBox(
-                  color: theme.colorScheme.surfaceContainerHighest,
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: image != null
-                        ? _canvas(image)
-                        : Center(
-                            child: _invalidPhotos.contains(_index)
-                                ? Text(l10n.chatPhotoOpenFailed)
-                                : const CircularProgressIndicator(),
-                          ),
-                  ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: image != null
+                      ? _canvas(image)
+                      : Center(
+                          child: _invalidPhotos.contains(_index)
+                              ? Text(
+                                  l10n.chatPhotoOpenFailed,
+                                  style: const TextStyle(color: _control),
+                                )
+                              : const CircularProgressIndicator(),
+                        ),
                 ),
               ),
               if (_editing)
-                _toolbar(l10n)
-              else ...[
-                if (widget.paths.length > 1) _thumbnails(l10n),
-                if (_saveError)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(
-                      l10n.chatPhotoSaveFailed,
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                _aboveKeyboard(_toolbar(l10n), opaque: false)
+              else
+                _aboveKeyboard(
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _caption,
-                          enabled: !_saving,
-                          minLines: 1,
-                          maxLines: 3,
-                          onTapOutside: (_) => FocusScope.of(context).unfocus(),
-                          textCapitalization: TextCapitalization.sentences,
-                          decoration: InputDecoration(
-                            hintText: l10n.composeToolsCaption,
-                            hintStyle: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                            isDense: true,
-                            border: const OutlineInputBorder(),
+                      if (widget.paths.length > 1) _thumbnails(l10n),
+                      if (_saveError)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                          child: Text(
+                            l10n.chatPhotoSaveFailed,
+                            style: TextStyle(color: theme.colorScheme.error),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed:
-                            _saving ||
-                                image == null ||
-                                _invalidPhotos.isNotEmpty
-                            ? null
-                            : _send,
-                        icon: const Icon(Icons.send_outlined),
-                        label: Text(l10n.chatPhotoSend),
-                      ),
+                      _captionBar(l10n, canSend: canSend),
                     ],
                   ),
                 ),
-              ],
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// A rounded caption field and a round send button, as in a messenger.
+  Widget _captionBar(AppLocalizations l10n, {required bool canSend}) {
+    final primary = Theme.of(context).colorScheme.primary;
+    const none = OutlineInputBorder(borderSide: BorderSide.none);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: _field,
+                borderRadius: BorderRadius.circular(26),
+              ),
+              child: TextField(
+                controller: _caption,
+                enabled: !_saving,
+                minLines: 1,
+                maxLines: 4,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                textCapitalization: TextCapitalization.sentences,
+                cursorColor: primary,
+                style: const TextStyle(color: Colors.white, fontSize: 16),
+                decoration: InputDecoration(
+                  hintText: l10n.composeToolsCaption,
+                  hintStyle: const TextStyle(
+                    color: Color(0xFF8E8E8B),
+                    fontSize: 16,
+                  ),
+                  filled: false,
+                  isDense: true,
+                  border: none,
+                  enabledBorder: none,
+                  focusedBorder: none,
+                  disabledBorder: none,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 15,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox.square(
+            dimension: 52,
+            child: IconButton.filled(
+              tooltip: l10n.chatPhotoSend,
+              onPressed: canSend ? _send : null,
+              style: IconButton.styleFrom(
+                backgroundColor: primary,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: primary.withValues(alpha: .35),
+                disabledForegroundColor: Colors.white60,
+              ),
+              icon: const Icon(Icons.send_rounded, size: 22),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -399,38 +558,53 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
             ? [..._draft, ?draftStroke]
             : (_applied[_index] ?? const <PhotoMark>[]);
 
-        return Center(
-          child: SizedBox.fromSize(
-            size: size,
-            child: Stack(
-              clipBehavior: Clip.none,
-              fit: StackFit.expand,
-              children: [
-                RawImage(image: image, fit: BoxFit.fill),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapUp: drawing && _tool == PhotoTool.pen
-                      ? (details) {
-                          _startStroke(details.localPosition, size);
-                          _finishStroke();
-                        }
-                      : null,
-                  onPanStart: drawing
-                      ? (details) => _startStroke(details.localPosition, size)
-                      : null,
-                  onPanUpdate: drawing
-                      ? (details) => _updateStroke(details.localPosition, size)
-                      : null,
-                  onPanEnd: drawing ? (_) => _finishStroke() : null,
-                  onPanCancel: drawing
-                      ? () => setState(() => _points = const [])
-                      : null,
-                  child: CustomPaint(painter: PhotoMarkupPainter(marks)),
-                ),
-                if (_textBounds case final bounds?) _editableText(bounds, size),
-              ],
+        final origin = Offset(
+          (constraints.maxWidth - size.width) / 2,
+          (constraints.maxHeight - size.height) / 2,
+        );
+
+        // The text being edited sits in the full area rather than on the
+        // photo, so that its corner handles stay tappable where they jut out
+        // of the text, or of the photo.
+        return Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fromRect(
+              rect: origin & size,
+              child: Stack(
+                clipBehavior: Clip.none,
+                fit: StackFit.expand,
+                children: [
+                  RawImage(image: image, fit: BoxFit.fill),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapUp: drawing
+                        ? (details) {
+                            if (_pickText(details.localPosition, size)) return;
+                            if (_tool != PhotoTool.pen) return;
+                            _startStroke(details.localPosition, size);
+                            _finishStroke();
+                          }
+                        : null,
+                    onPanStart: drawing
+                        ? (details) => _startStroke(details.localPosition, size)
+                        : null,
+                    onPanUpdate: drawing
+                        ? (details) =>
+                              _updateStroke(details.localPosition, size)
+                        : null,
+                    onPanEnd: drawing ? (_) => _finishStroke() : null,
+                    onPanCancel: drawing
+                        ? () => setState(() => _points = const [])
+                        : null,
+                    child: CustomPaint(painter: PhotoMarkupPainter(marks)),
+                  ),
+                ],
+              ),
             ),
-          ),
+            if (_textBounds case final bounds?)
+              _editableText(bounds, size, origin),
+          ],
         );
       },
     );
@@ -465,23 +639,28 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
     });
   }
 
-  Widget _editableText(Rect bounds, Size imageSize) {
+  /// Room around the text for the handles centred on its corners.
+  static const _handleRoom = 21.0;
+
+  Widget _editableText(Rect bounds, Size imageSize, Offset origin) {
     final l10n = LocalizationHelper.of(context);
     final mark = _textMark(bounds);
-    final rect = mark.layoutOn(imageSize);
-    final theme = Theme.of(context);
+    final rect = mark.layoutOn(imageSize).shift(origin);
     final style = mark.styleFor(imageSize);
-    final accent = theme.colorScheme.primary;
     return Positioned.fromRect(
-      rect: rect,
+      rect: rect.inflate(_handleRoom),
       child: TextFieldTapRegion(
         child: Stack(
-          clipBehavior: Clip.none,
           children: [
             Positioned.fill(
+              left: _handleRoom,
+              top: _handleRoom,
+              right: _handleRoom,
+              bottom: _handleRoom,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  border: Border.all(color: accent, width: 2),
+                  border: Border.all(color: Colors.white70, width: 1.5),
+                  borderRadius: BorderRadius.circular(4),
                 ),
                 child: TextField(
                   controller: _text,
@@ -511,9 +690,20 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
                 ),
               ),
             ),
+            // On the lower corner, clear of the first letters.
             Positioned(
-              top: -12,
-              right: -12,
+              left: 0,
+              bottom: 0,
+              child: _textHandle(
+                icon: Icons.delete_outline_rounded,
+                label: l10n.chatPhotoDeleteText,
+                destructive: true,
+                onTap: _discardText,
+              ),
+            ),
+            Positioned(
+              top: 0,
+              right: 0,
               child: _textHandle(
                 icon: Icons.open_with,
                 label: l10n.chatPhotoMoveText,
@@ -521,8 +711,8 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
               ),
             ),
             Positioned(
-              right: -12,
-              bottom: -12,
+              right: 0,
+              bottom: 0,
               child: _textHandle(
                 icon: Icons.open_in_full,
                 label: l10n.chatPhotoResizeText,
@@ -538,22 +728,32 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
   Widget _textHandle({
     required IconData icon,
     required String label,
-    required ValueChanged<Offset> onMove,
+    ValueChanged<Offset>? onMove,
+    VoidCallback? onTap,
+    bool destructive = false,
   }) {
-    final colors = Theme.of(context).colorScheme;
     return Tooltip(
       message: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onPanUpdate: (details) => onMove(details.delta),
-        child: SizedBox.square(
-          dimension: 42,
-          child: Center(
-            child: CircleAvatar(
-              radius: 13,
-              backgroundColor: colors.primary,
-              foregroundColor: colors.onPrimary,
-              child: Icon(icon, size: 15),
+      child: Semantics(
+        button: onTap != null,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          onPanUpdate: onMove == null
+              ? null
+              : (details) => onMove(details.delta),
+          child: SizedBox.square(
+            dimension: 42,
+            child: Center(
+              child: CircleAvatar(
+                radius: 13,
+                backgroundColor: destructive
+                    ? const Color(0xFFE5484D)
+                    : Colors.white,
+                foregroundColor: destructive ? Colors.white : Colors.black87,
+                child: Icon(icon, size: 15),
+              ),
             ),
           ),
         ),
@@ -562,7 +762,12 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
   }
 
   Widget _toolbar(AppLocalizations l10n) {
-    final theme = Theme.of(context);
+    final typing =
+        _textBounds != null && MediaQuery.viewInsetsOf(context).bottom > 0;
+    final selected = IconButton.styleFrom(
+      foregroundColor: Colors.white,
+      backgroundColor: Colors.white.withValues(alpha: .16),
+    );
     final tools = [
       (PhotoTool.pen, Icons.gesture, l10n.chatPhotoPen),
       (PhotoTool.line, Icons.horizontal_rule, l10n.chatPhotoLine),
@@ -589,90 +794,126 @@ class _PhotoDraftScreenState extends State<PhotoDraftScreen> {
         maxHeight: MediaQuery.sizeOf(context).height * 0.34,
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
         child: Column(
           children: [
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                for (final (tool, icon, label) in tools)
-                  IconButton(
-                    tooltip: label,
-                    isSelected: _tool == tool,
-                    style: IconButton.styleFrom(
-                      foregroundColor: _tool == tool
-                          ? theme.colorScheme.onPrimaryContainer
-                          : null,
-                      backgroundColor: _tool == tool
-                          ? theme.colorScheme.primaryContainer
-                          : null,
-                    ),
-                    icon: Icon(icon),
-                    onPressed: () => _chooseTool(tool),
-                  ),
-                IconButton(
-                  tooltip: l10n.chatPhotoUndo,
-                  onPressed: _draft.isEmpty || _textBounds != null
-                      ? null
-                      : () => setState(
-                          () => _draft = _draft.sublist(0, _draft.length - 1),
+            // While typing, only the colours and the place button stay above
+            // the keyboard, to leave the photo visible. The tools keep their
+            // room, so that the photo does not change size.
+            Visibility(
+              visible: !typing,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: ColoredBox(
+                color: Colors.black,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final (tool, icon, label) in tools)
+                          IconButton(
+                            tooltip: label,
+                            isSelected: _tool == tool,
+                            style: _tool == tool ? selected : null,
+                            icon: Icon(icon),
+                            onPressed: () => _chooseTool(tool),
+                          ),
+                        IconButton(
+                          tooltip: l10n.chatPhotoUndo,
+                          onPressed: _draft.isEmpty || _textBounds != null
+                              ? null
+                              : () => setState(
+                                  () => _draft = _draft.sublist(
+                                    0,
+                                    _draft.length - 1,
+                                  ),
+                                ),
+                          icon: const Icon(Icons.undo),
                         ),
-                  icon: const Icon(Icons.undo),
-                ),
-              ],
-            ),
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                for (final (index, color) in _colors.indexed)
-                  IconButton(
-                    tooltip: colorNames[index],
-                    isSelected: _color == color,
-                    onPressed: () => setState(() => _color = color),
-                    icon: Container(
-                      width: 26,
-                      height: 26,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: theme.colorScheme.outline),
-                      ),
-                      child: _color == color
-                          ? Icon(
-                              Icons.check,
-                              size: 16,
-                              color: color.computeLuminance() > 0.5
-                                  ? Colors.black
-                                  : Colors.white,
-                            )
-                          : null,
+                      ],
                     ),
                   ),
-              ],
-            ),
-            if (_textBounds != null)
-              FilledButton.tonal(
-                onPressed: _text.text.trim().isEmpty ? null : _placeText,
-                child: Text(l10n.chatPhotoPlaceText),
-              )
-            else
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final (index, width) in _widths.indexed)
-                    IconButton(
-                      tooltip: widths[index],
-                      isSelected: _width == width,
-                      style: IconButton.styleFrom(
-                        backgroundColor: _width == width
-                            ? theme.colorScheme.primaryContainer
-                            : null,
-                      ),
-                      onPressed: () => setState(() => _width = width),
-                      icon: Icon(Icons.circle, size: 8.0 + index * 5),
-                    ),
-                ],
+                ),
               ),
+            ),
+            ColoredBox(
+              color: Colors.black,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                child: Column(
+                  children: [
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      children: [
+                        for (final (index, color) in _colors.indexed)
+                          IconButton(
+                            tooltip: colorNames[index],
+                            isSelected: _color == color,
+                            onPressed: () => setState(() => _color = color),
+                            icon: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: color,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: _color == color
+                                      ? Colors.white
+                                      : Colors.white38,
+                                  width: _color == color ? 2 : 1,
+                                ),
+                              ),
+                              child: _color == color
+                                  ? Icon(
+                                      Icons.check,
+                                      size: 16,
+                                      color: color.computeLuminance() > 0.5
+                                          ? Colors.black
+                                          : Colors.white,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                      ],
+                    ),
+                    // One height for both rows, so that choosing the text tool does
+                    // not resize the photo.
+                    SizedBox(
+                      height: 52,
+                      child: Center(
+                        child: _textBounds != null
+                            ? FilledButton.tonal(
+                                onPressed: _text.text.trim().isEmpty
+                                    ? null
+                                    : _placeText,
+                                child: Text(l10n.chatPhotoPlaceText),
+                              )
+                            : Wrap(
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  for (final (index, width) in _widths.indexed)
+                                    IconButton(
+                                      tooltip: widths[index],
+                                      isSelected: _width == width,
+                                      style: _width == width ? selected : null,
+                                      onPressed: () =>
+                                          setState(() => _width = width),
+                                      icon: Icon(
+                                        Icons.circle,
+                                        size: 8.0 + index * 5,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),

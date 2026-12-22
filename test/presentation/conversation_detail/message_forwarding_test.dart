@@ -603,6 +603,7 @@ void main() {
             ],
           ),
       ];
+      ForwardOutcome? outcome;
       final router = GoRouter(
         routes: [
           GoRoute(
@@ -612,14 +613,15 @@ void main() {
                 ref.watch(threadProvider('source'));
                 return Scaffold(
                   body: TextButton(
-                    onPressed: () => context.push(
-                      AppUiRoute.forwardMessages,
-                      extra: ForwardMessagesArgs(
-                        sourceConversationId: 'source',
-                        messages: messages,
-                        onForwarded: (_) {},
-                      ),
-                    ),
+                    onPressed: () async =>
+                        outcome = await context.push<ForwardOutcome>(
+                          AppUiRoute.forwardMessages,
+                          extra: ForwardMessagesArgs(
+                            sourceConversationId: 'source',
+                            messages: messages,
+                            onForwarded: (_) {},
+                          ),
+                        ),
                     child: const Text('Open forwarding'),
                   ),
                 );
@@ -695,6 +697,9 @@ void main() {
         'confirmed-2',
         'confirmed-3',
       });
+      // The source thread opens the only destination next.
+      expect(outcome?.single?.conversationId, 'target');
+      expect(outcome?.single?.name, 'Driver A');
     },
   );
 

@@ -730,9 +730,10 @@ class SupportQueue extends _$SupportQueue {
       (_) => !_keptPreviousOnFailure,
       onError: (Object _) => false,
     );
-    return Future.any([settled.future, loaded]).whenComplete(
-      () => _refreshWaiters.remove(settled),
-    );
+    return Future.any([
+      settled.future,
+      loaded,
+    ]).whenComplete(() => _refreshWaiters.remove(settled));
   }
 
   static ConversationListEntry _withUnread(
@@ -757,17 +758,56 @@ class SupportQueue extends _$SupportQueue {
     isDirectCustomerSupport: entry.isDirectCustomerSupport,
   );
 
-  /// Rejoint un ticket, puis recharge la file pour refléter la participation.
+  /// Joins a ticket, then reloads the queue in the background.
   ///
-  /// La prise en charge est exclusive : elle remplace l'ancien agent.
-  /// L'identité est celle de la session authentifiée, jamais celle du corps.
+  /// Ownership is exclusive: it replaces the previous agent. The identity is
+  /// the authenticated session's, never one sent in the body.
+  ///
+  /// The claimed entry is marked as owned locally as soon as the server
+  /// accepts: the first reply to a waiting ticket is sent right after this
+  /// call, and awaiting a full queue reload here held that message back for
+  /// as long as the reload took.
   Future<bool> join({required String ticketId, required String agentId}) async {
     final result = await ref
         .read(joinTicketUseCaseProvider)
         .call(JoinTicketParams(ticketId: ticketId, agentId: agentId));
-    if (result.isRight()) await refresh();
-    return result.isRight();
+    if (!result.isRight()) return false;
+    if (ref.mounted) {
+      final entries = state.value;
+      if (entries != null) {
+        state = AsyncData([
+          for (final entry in entries)
+            if (entry.ticketId == ticketId)
+              _withAssignee(entry, agentId)
+            else
+              entry,
+        ]);
+      }
+      requestRefresh();
+    }
+    return true;
   }
+
+  static ConversationListEntry _withAssignee(
+    ConversationListEntry entry,
+    String agentId,
+  ) => ConversationListEntry(
+    conversationId: entry.conversationId,
+    title: entry.title,
+    preview: entry.preview,
+    date: entry.date,
+    avatarUrl: entry.avatarUrl,
+    unreadCount: entry.unreadCount,
+    ticketId: entry.ticketId,
+    isSupport: entry.isSupport,
+    peerRole: entry.peerRole,
+    peerId: entry.peerId,
+    assigneeId: agentId,
+    isUnclaimed: false,
+    orderNumber: entry.orderNumber,
+    isGeneralSupport: entry.isGeneralSupport,
+    isDirectCustomerSupport: entry.isDirectCustomerSupport,
+  );
 }
 
 /// Coalesced queue refresh for realtime events and local mutations. A no-op

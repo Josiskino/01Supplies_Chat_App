@@ -52,11 +52,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Next draft'), findsOneWidget);
   });
-  testWidgets('recreated composer restores a conversation draft', (tester) async {
+  testWidgets('recreated composer restores a conversation draft', (
+    tester,
+  ) async {
     var saved = 'Restored draft';
-    Future<void> render() => tester.pumpWidget(ProviderScope(child: MaterialApp(home: Scaffold(body:
-      MessageComposer(initialText: saved, onDraftChanged: (value) => saved = value),
-    ))));
+    Future<void> render() => tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: MessageComposer(
+              initialText: saved,
+              onDraftChanged: (value) => saved = value,
+            ),
+          ),
+        ),
+      ),
+    );
     await render();
     expect(find.text('Restored draft'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'Edited draft');
@@ -65,15 +76,26 @@ void main() {
     await render();
     expect(find.text('Edited draft'), findsOneWidget);
   });
-  testWidgets('external draft update changes text without echoing a draft write', (tester) async {
-    final writes = <String>[];
-    Future<void> render(String draft) => tester.pumpWidget(ProviderScope(child: MaterialApp(home: Scaffold(body:
-      MessageComposer(initialText: draft, onDraftChanged: writes.add),
-    ))));
-    await render('First conversation');
-    await render('Restored conversation');
-    expect(find.text('Restored conversation'), findsOneWidget);
-    expect(writes, isEmpty);
-  });
-
+  testWidgets(
+    'external draft update changes text without echoing a draft write',
+    (tester) async {
+      final writes = <String>[];
+      Future<void> render(String draft) => tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: MessageComposer(
+                initialText: draft,
+                onDraftChanged: writes.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await render('First conversation');
+      await render('Restored conversation');
+      expect(find.text('Restored conversation'), findsOneWidget);
+      expect(writes, isEmpty);
+    },
+  );
 }

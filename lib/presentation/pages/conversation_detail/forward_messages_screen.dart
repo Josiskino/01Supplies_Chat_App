@@ -40,6 +40,21 @@ class ForwardMessagesArgs {
   final ValueChanged<String> onForwarded;
 }
 
+/// Where a completed forward went, returned when the screen closes.
+class ForwardOutcome {
+  const ForwardOutcome(this.destinations);
+
+  /// Destination conversation id and display name, in selection order.
+  final List<({String conversationId, String name})> destinations;
+
+  /// The conversation to open next: the only destination, if there is one.
+  ///
+  /// A forward to several people stays on the source thread, since no
+  /// destination is more relevant than the others.
+  ({String conversationId, String name})? get single =>
+      destinations.length == 1 ? destinations.single : null;
+}
+
 extension ForwardableMessage on MessageEntity {
   List<MessageAttachmentEntity> get forwardAttachments {
     final knownUrls = attachmentDetails.map((file) => file.url).toSet();
@@ -355,7 +370,15 @@ class _ForwardMessagesScreenState extends ConsumerState<ForwardMessagesScreen> {
         }
       }
       setState(() => _sending = false);
-      if (_failed.isEmpty) context.pop(true);
+      if (_failed.isEmpty) {
+        context.pop(
+          ForwardOutcome([
+            for (final recipient in _selected.values)
+              if (_destinationId(recipient) case final id?)
+                (conversationId: id, name: recipient.name),
+          ]),
+        );
+      }
     } finally {
       if (mounted && _sending) setState(() => _sending = false);
     }

@@ -25,6 +25,7 @@ class ConversationRow extends ConsumerWidget {
     this.onTogglePin,
     this.onToggleMute,
     this.onSelect,
+    this.onAvatar,
     this.isPinned = false,
     this.isMuted = false,
     this.isArchived = false,
@@ -43,6 +44,9 @@ class ConversationRow extends ConsumerWidget {
   final VoidCallback? onTogglePin;
   final VoidCallback? onToggleMute;
   final VoidCallback? onSelect;
+
+  /// Shows the person's photo card when the avatar is tapped.
+  final VoidCallback? onAvatar;
   final bool isPinned;
   final bool isMuted;
   final bool isArchived;
@@ -64,6 +68,7 @@ class ConversationRow extends ConsumerWidget {
       draft: draft,
       typing: typing,
       onTap: selecting ? onSelect ?? onTap : onTap,
+      onAvatarTap: selecting ? null : onAvatar,
       showChevron: isApple && !selecting,
       appleTypography: isApple,
     );

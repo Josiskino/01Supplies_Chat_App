@@ -8,6 +8,7 @@ import 'package:flutter/material.dart'
 import '../../../presentation/main/widgets/custom_bottom_nav_bar_item.dart';
 import '../../../presentation/main/widgets/custom_nav_rail.dart';
 import '../app_platform.dart';
+import '../anchored_menu.dart';
 import '../platform_ui.dart';
 
 /// Rendu Cupertino, cible iOS.
@@ -457,6 +458,9 @@ class CupertinoOverlays implements PlatformOverlays {
     required BuildContext context,
     required String message,
     bool isError = false,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration? duration,
   }) {
     // iOS n'a pas de snackbar : le package rend une bannière conforme aux
     // conventions de la plateforme.
@@ -464,8 +468,17 @@ class CupertinoOverlays implements PlatformOverlays {
       context,
       message: message,
       type: isError ? AdaptiveSnackBarType.error : AdaptiveSnackBarType.info,
+      duration: duration ?? const Duration(seconds: 4),
+      action: onAction == null ? null : actionLabel,
+      onActionPressed: actionLabel == null ? null : onAction,
     );
   }
+
+  @override
+  Future<void> anchoredMenu({
+    required BuildContext anchor,
+    required List<PlatformMenuAction> actions,
+  }) => showAnchoredMenu(anchor: anchor, actions: actions);
 
   @override
   Widget contextMenu({

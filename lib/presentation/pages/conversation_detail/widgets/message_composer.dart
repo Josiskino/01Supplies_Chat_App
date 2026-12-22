@@ -263,16 +263,18 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
               ? l10n.chatAttachPhotoLibrary
               : l10n.chatAttachChooseImages,
           icon: platform.isApple
-              ? CupertinoIcons.photo_on_rectangle
-              : Icons.photo_library_outlined,
+              ? CupertinoIcons.photo_fill_on_rectangle_fill
+              : Icons.photo_library_rounded,
+          color: AttachmentColors.gallery,
           action: () => _pickImages(camera: false),
         ),
       if (mobile && canSendPhotos)
         (
           label: l10n.chatAttachCamera,
           icon: platform.isApple
-              ? CupertinoIcons.camera
-              : Icons.photo_camera_outlined,
+              ? CupertinoIcons.camera_fill
+              : Icons.photo_camera_rounded,
+          color: AttachmentColors.camera,
           action: () => _pickImages(camera: true),
         ),
       if (widget.onPickDocument != null)
@@ -281,42 +283,48 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
               ? l10n.chatAttachDocument
               : l10n.chatAttachChooseDocument,
           icon: platform.isApple
-              ? CupertinoIcons.doc_text
-              : Icons.description_outlined,
+              ? CupertinoIcons.doc_text_fill
+              : Icons.description_rounded,
+          color: AttachmentColors.document,
           action: () => _pickDocument(context),
         ),
       if (widget.onPickVideo != null)
         (
           label: l10n.chatAttachVideo,
           icon: platform.isApple
-              ? CupertinoIcons.video_camera
-              : Icons.videocam_outlined,
+              ? CupertinoIcons.video_camera_solid
+              : Icons.videocam_rounded,
+          color: AttachmentColors.video,
           action: () => _pickVideo(context, isMobile: mobile),
         ),
       if (widget.onShareLocation case final share?)
         (
           label: l10n.chatShareLocation,
           icon: platform.isApple
-              ? CupertinoIcons.location
-              : Icons.location_on_outlined,
+              ? CupertinoIcons.location_solid
+              : Icons.location_on_rounded,
+          color: AttachmentColors.location,
           action: share,
         ),
       if (widget.onShareLiveLocation case final share?)
         (
           label: l10n.composeToolsLive,
-          icon: Icons.share_location_outlined,
+          icon: Icons.share_location_rounded,
+          color: AttachmentColors.liveLocation,
           action: share,
         ),
       if (widget.onSend != null)
         (
           label: l10n.composeToolsContact,
-          icon: Icons.person_outline,
+          icon: Icons.person_rounded,
+          color: AttachmentColors.contact,
           action: _pickContact,
         ),
       if (mobile && widget.onPickDocument != null)
         (
           label: l10n.composeToolsScan,
-          icon: Icons.document_scanner_outlined,
+          icon: Icons.document_scanner_rounded,
+          color: AttachmentColors.scan,
           action: _scanDocument,
         ),
     ];

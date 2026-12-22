@@ -16,6 +16,9 @@ import '../../presentation/pages/auth/splash_screen.dart';
 import '../../presentation/pages/call/call_screen.dart';
 import '../../presentation/pages/conversation_detail/conversation_detail_screen.dart';
 import '../../presentation/pages/conversation_detail/forward_messages_screen.dart';
+import '../../presentation/pages/conversation_detail/contact_info_screen.dart';
+import '../../presentation/pages/conversation_detail/message_info_screen.dart';
+import '../../presentation/pages/conversation_detail/thread_media.dart';
 import '../../presentation/pages/conversation_detail/photo_draft/photo_draft_screen.dart';
 import '../../presentation/pages/settings/settings_screen.dart';
 import '../../presentation/pages/search/search_screen.dart';
@@ -168,6 +171,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: AppUiRoute.messageInfo,
+        redirect: (_, state) =>
+            state.extra is MessageInfoArgs ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: MessageInfoScreen(args: state.extra! as MessageInfoArgs),
+        ),
+      ),
+      GoRoute(
+        path: AppUiRoute.contactInfo,
+        redirect: (_, state) =>
+            state.extra is ContactInfoArgs ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: ContactInfoScreen(args: state.extra! as ContactInfoArgs),
+        ),
+      ),
+      GoRoute(
+        path: AppUiRoute.threadMedia,
+        redirect: (_, state) =>
+            state.extra is ThreadMediaArgs ? null : AppUiRoute.main,
+        builder: (context, state) => _ProtectedContent(
+          child: ThreadMediaScreen(args: state.extra! as ThreadMediaArgs),
+        ),
+      ),
+      GoRoute(
         path: AppUiRoute.photoDraft,
         redirect: (_, state) =>
             state.extra is List<String> ? null : AppUiRoute.main,
@@ -207,6 +234,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 imagePaths:
                     (extra['images'] as List?)?.cast<String>() ?? const [],
                 initialIndex: extra['initialIndex'] as int? ?? 0,
+                downloadable: extra['downloadable'] == true,
               ),
             ),
             transitionsBuilder:

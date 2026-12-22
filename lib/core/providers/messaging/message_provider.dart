@@ -6,6 +6,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../data/datasources/abstract/messaging/message_datasource_contract.dart';
 import '../../../data/datasources/remote/message_remote_datasource.dart';
 import '../../../data/repository/message_repository_impl.dart';
+import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
 import '../../../domain/repository/messaging/message_repository.dart';
@@ -62,9 +63,17 @@ sealed class ThreadState {
 
 /// Le fil est accessible.
 class ThreadMessages extends ThreadState {
-  const ThreadMessages(this.messages, {this.syncError});
+  const ThreadMessages(
+    this.messages, {
+    this.syncError,
+    this.catchingUp = false,
+  });
   final String? syncError;
   final List<MessageEntity> messages;
+
+  /// Shown from the local copy while the server is asked for news. Cleared
+  /// by the first update published after it.
+  final bool catchingUp;
 }
 
 /// Le dossier n'a pas été pris en charge : l'API refuse la lecture.
@@ -72,13 +81,11 @@ class ThreadLocked extends ThreadState {
   const ThreadLocked();
 }
 
-/// Le fil d'une conversation.
+/// One outgoing message waiting in the thread's outbox: a plain text (no
+/// [paths]) or a batch of attachments.
 ///
-/// ## L'accès n'est pas acquis
-///
-/// Un admin qui n'a pas pris le dossier n'est **pas participant** : l'API
-/// répond « Not a participant in this conversation ». C'est l'état normal d'un
-/// ticket qui attend dans la file, et l'écran doit proposer de s'en saisir.
+/// It is shown at once as a pending bubble, then sent in order; a failure
+/// leaves it in place, marked failed, for a retry or a discard.
 class OutgoingAttachment {
   OutgoingAttachment({
     required this.id,
@@ -99,6 +106,9 @@ class OutgoingAttachment {
   final List<MessageAttachmentEntity> details;
   final Map<String, String> mediaIds = {};
 
+  /// Position of the pending bubble in the thread.
+  DateTime queuedAt = DateTime.now();
+
   /// Upload progress between 0 and 1, listened to by the pending bubble.
   ///
   /// A listenable rather than thread state: rebuilding the whole thread on
@@ -106,10 +116,32 @@ class OutgoingAttachment {
   final ValueNotifier<double> progress = ValueNotifier(0);
 }
 
-@riverpod
+/// A thread that failed to load shows its error and a retry button at once.
+///
+/// Riverpod's default automatic retry kept the state loading through its
+/// exponential backoff: with no local copy to show, the screen stayed on a
+/// spinner for minutes while the network was down.
+Duration? _noThreadRetry(int retryCount, Object error) => null;
+
+/// The thread of one conversation.
+///
+/// ## Access is not a given
+///
+/// An admin who has not taken the ticket is **not a participant**: the API
+/// answers "Not a participant in this conversation". That is the normal
+/// state of a ticket waiting in the queue, and the screen must offer to take
+/// it.
+@Riverpod(retry: _noThreadRetry)
 class Thread extends _$Thread {
   final Map<String, OutgoingAttachment> _outgoing = {};
-  bool _sending = false;
+
+  /// Operations waiting for, or holding, the outbox. A queued message can be
+  /// neither retried nor discarded until its attempt settles.
+  final Set<String> _queued = {};
+
+  /// Tail of the outbox: messages leave one after another, in the order they
+  /// were written, whatever the time a claim or an upload takes.
+  Future<void> _outbox = Future<void>.value();
   bool _refreshing = false;
   Completer<void>? _refreshDone;
   final Set<String> _deleted = {};
@@ -134,7 +166,7 @@ class Thread extends _$Thread {
   };
 
   @override
-  Future<ThreadState> build(String conversationId) async {
+  FutureOr<ThreadState> build(String conversationId) {
     final owner = ref.watch(currentUserIdProvider);
     final generation = ++_generation;
     _owner = owner;
@@ -146,6 +178,8 @@ class Thread extends _$Thread {
       }
     }
     _outgoing.clear();
+    _queued.clear();
+    _outbox = Future<void>.value();
     _deleted.clear();
     _historyIds.clear();
     _releaseRetries?.call();
@@ -153,82 +187,124 @@ class Thread extends _$Thread {
     _readFingerprint = null;
     hasMore = true;
     final store = ref.read(threadSnapshotStoreProvider);
-    final snapshot = owner == null
-        ? null
-        : await store.load(owner, conversationId);
-    if (!_current(owner, generation)) return const ThreadMessages([]);
+    // A snapshot already in memory opens the thread synchronously: the first
+    // frame carries its messages, with no loading state to paint a spinner
+    // over the opening transition.
+    final warm = owner == null ? null : store.peek(owner, conversationId);
+    if (warm != null && warm.messages.isNotEmpty) {
+      return _openCached(warm, owner, generation);
+    }
+    return _openCold(store, owner, generation);
+  }
+
+  /// Like a native messenger, a thread already seen opens on its local copy
+  /// at once, whatever its age. The network only catches up in the
+  /// background: waiting for it here put a spinner in front of a thread read
+  /// seconds earlier, and kept it there for as long as the request hung. A
+  /// revoked access still ends in [ThreadLocked]: the catch-up receives the
+  /// same 403 as a cold fetch would.
+  ThreadState _openCached(
+    ThreadSnapshot snapshot,
+    String? owner,
+    int generation,
+  ) {
     final entry = ref
         .read(supportQueueProvider)
         .value
         ?.where((item) => item.conversationId == conversationId)
         .firstOrNull;
-    final validatedAt = snapshot?.validatedAt;
-    final latest = snapshot?.messages.lastOrNull;
-    final useSnapshot =
-        snapshot != null &&
-        entry != null &&
-        (entry.ticketId == null
-            ? !entry.isSupport
-            : entry.assigneeId == owner) &&
-        validatedAt != null &&
-        DateTime.now().difference(validatedAt) <
-            ThreadSnapshotStore.freshness &&
-        !entry.date.isAfter(latest?.sentAt ?? validatedAt);
-    List<MessageEntity> messages;
-    if (useSnapshot) {
-      messages = snapshot.messages;
-      hasMore = snapshot.hasMore;
-      _readFingerprint = snapshot.readId;
-    } else {
-      final fetchStartedAt = DateTime.now();
-      final result = await ref
-          .read(messageRepositoryProvider)
-          .fetchMessages(FetchMessagesParams(conversationId: conversationId));
-      if (!_current(owner, generation)) return const ThreadMessages([]);
-      if (result.isLeft()) {
-        final failure = result.getLeft().toNullable()!;
-        if (failure is ForbiddenFailure) {
-          if (owner != null) unawaited(store.remove(owner, conversationId));
-          return const ThreadLocked();
-        }
-        throw Exception(failure.message);
-      }
-      final page = result.getRight().toNullable()!;
-      final boundary = page.isEmpty
-          ? null
-          : page.reduce((a, b) => a.sentAt.isBefore(b.sentAt) ? a : b).sentAt;
-      final refreshedCache = owner == null
-          ? null
-          : await store.load(owner, conversationId);
-      if (!_current(owner, generation)) return const ThreadMessages([]);
-      final older =
-          page.length >= 50 &&
-              boundary != null &&
-              refreshedCache?.validatedAt != null
-          ? refreshedCache!.messages
-                .where((m) => m.sentAt.isBefore(boundary))
-                .toList()
-          : const <MessageEntity>[];
-      final live = (refreshedCache?.messages ?? const <MessageEntity>[])
-          .where((m) => m.sentAt.isAfter(fetchStartedAt))
-          .toList();
-      messages = _merge(older, [...live, ...page]);
-      hasMore =
-          page.length >= 50 &&
-          (older.isEmpty || (refreshedCache?.hasMore ?? true));
-      _readFingerprint = refreshedCache?.readId;
-      if (owner != null) {
-        unawaited(
-          store.save(
-            owner,
-            conversationId,
-            messages,
-            hasMore: hasMore,
-            validatedAt: fetchStartedAt,
-          ),
-        );
-      }
+    hasMore = snapshot.hasMore;
+    _readFingerprint = snapshot.readId;
+    final catchingUp = !isThreadSnapshotCurrent(
+      snapshot,
+      entry: entry,
+      owner: owner,
+    );
+    if (catchingUp) {
+      unawaited(
+        Future<void>(() async {
+          if (_current(owner, generation)) await refresh();
+        }),
+      );
     }
+    return _attach(
+      snapshot.messages,
+      owner,
+      generation,
+      catchingUp: catchingUp,
+    );
+  }
+
+  Future<ThreadState> _openCold(
+    ThreadSnapshotStore store,
+    String? owner,
+    int generation,
+  ) async {
+    final snapshot = owner == null
+        ? null
+        : await store.load(owner, conversationId);
+    if (!_current(owner, generation)) return const ThreadMessages([]);
+    if (snapshot != null && snapshot.messages.isNotEmpty) {
+      return _openCached(snapshot, owner, generation);
+    }
+    final fetchStartedAt = DateTime.now();
+    final result = await ref
+        .read(messageRepositoryProvider)
+        .fetchMessages(FetchMessagesParams(conversationId: conversationId));
+    if (!_current(owner, generation)) return const ThreadMessages([]);
+    if (result.isLeft()) {
+      final failure = result.getLeft().toNullable()!;
+      if (failure is ForbiddenFailure) {
+        if (owner != null) unawaited(store.remove(owner, conversationId));
+        return const ThreadLocked();
+      }
+      throw Exception(failure.message);
+    }
+    final page = result.getRight().toNullable()!;
+    final boundary = page.isEmpty
+        ? null
+        : page.reduce((a, b) => a.sentAt.isBefore(b.sentAt) ? a : b).sentAt;
+    final refreshedCache = owner == null
+        ? null
+        : await store.load(owner, conversationId);
+    if (!_current(owner, generation)) return const ThreadMessages([]);
+    final older =
+        page.length >= 50 &&
+            boundary != null &&
+            refreshedCache?.validatedAt != null
+        ? refreshedCache!.messages
+              .where((m) => m.sentAt.isBefore(boundary))
+              .toList()
+        : const <MessageEntity>[];
+    final live = (refreshedCache?.messages ?? const <MessageEntity>[])
+        .where((m) => m.sentAt.isAfter(fetchStartedAt))
+        .toList();
+    final messages = _merge(older, [...live, ...page]);
+    hasMore =
+        page.length >= 50 &&
+        (older.isEmpty || (refreshedCache?.hasMore ?? true));
+    _readFingerprint = refreshedCache?.readId;
+    if (owner != null) {
+      unawaited(
+        store.save(
+          owner,
+          conversationId,
+          messages,
+          hasMore: hasMore,
+          validatedAt: fetchStartedAt,
+        ),
+      );
+    }
+    return _attach(messages, owner, generation, catchingUp: false);
+  }
+
+  /// Subscribes the thread to realtime changes and publishes its messages.
+  ThreadState _attach(
+    List<MessageEntity> messages,
+    String? owner,
+    int generation, {
+    required bool catchingUp,
+  }) {
     _historyIds.addAll(messages.map((m) => m.id));
     final events = ref.read(messageEventsProvider);
     unawaited(events.watchConversation(conversationId));
@@ -259,8 +335,15 @@ class Thread extends _$Thread {
             .where((m) => m.id == incoming.replyToId)
             .firstOrNull;
         _historyIds.add(incoming.id);
+        final echoed = incoming.senderId == owner
+            ? _failedEchoOf(incoming)
+            : null;
+        if (echoed != null) {
+          _outgoing.remove(echoed)?.progress.dispose();
+          _releaseIfIdle();
+        }
         _publish(
-          _merge(_messages, [
+          _merge(_messages.where((m) => m.id != echoed).toList(), [
             incoming.copyWith(
               sender: sender,
               replyToContent: reply?.content,
@@ -307,7 +390,7 @@ class Thread extends _$Thread {
       );
     });
     ref.onDispose(receipts.cancel);
-    return ThreadMessages(_merge(const [], messages));
+    return ThreadMessages(_merge(const [], messages), catchingUp: catchingUp);
   }
 
   void _publish(List<MessageEntity> messages, {DateTime? validatedAt}) {
@@ -392,29 +475,133 @@ class Thread extends _$Thread {
     MessageType type = MessageType.text,
     List<String> attachmentMediaIds = const [],
   }) async {
-    if (_sending || (content.trim().isEmpty && attachmentMediaIds.isEmpty)) {
+    if (content.trim().isEmpty && attachmentMediaIds.isEmpty) {
       return false;
     }
     final owner = _owner;
     final generation = _generation;
     final lease = ref.keepAlive();
     _lastConfirmedMessageId = null;
-    _sending = true;
     try {
-      if (!await _ensureParticipation(owner, generation)) return false;
-      return await _transmit(
-        content.trim(),
-        replyTo: replyTo,
-        type: type,
-        attachmentMediaIds: attachmentMediaIds,
-        owner: owner,
-        generation: generation,
-      );
-    } catch (_) {
-      return false;
+      return await _serialize(() async {
+        if (!_current(owner, generation)) return false;
+        try {
+          if (!await _ensureParticipation(owner, generation)) return false;
+          return await _transmit(
+            content.trim(),
+            replyTo: replyTo,
+            type: type,
+            attachmentMediaIds: attachmentMediaIds,
+            owner: owner,
+            generation: generation,
+          );
+        } catch (_) {
+          return false;
+        }
+      });
     } finally {
-      _sending = false;
       lease.close();
+    }
+  }
+
+  /// Sends a text without making the writer wait.
+  ///
+  /// The message appears at once as a pending bubble and the call returns
+  /// right away, so the composer clears immediately. Claiming a waiting
+  /// ticket and the request itself happen in the outbox, in order; a failure
+  /// turns the bubble into a failed one offering a retry.
+  ///
+  /// Waiting for the claim before clearing the field showed a message long
+  /// after it was written, and a send whose response was lost left a copy in
+  /// the field although the server had kept it.
+  bool enqueueText(String content, {String? replyTo}) {
+    final text = content.trim();
+    if (text.isEmpty || _owner == null || state.value is! ThreadMessages) {
+      return false;
+    }
+    final operation = OutgoingAttachment(
+      id: 'pending-${DateTime.now().microsecondsSinceEpoch}',
+      paths: const [],
+      type: MessageType.text,
+      content: text,
+      replyTo: replyTo,
+    );
+    _outgoing[operation.id] = operation;
+    unawaited(_enqueue(operation));
+    return true;
+  }
+
+  Future<T> _serialize<T>(Future<T> Function() task) {
+    final run = _outbox.then((_) => task());
+    _outbox = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  /// Shows [operation] as pending, then sends it after the ones before it.
+  Future<bool> _enqueue(OutgoingAttachment operation) {
+    final owner = _owner;
+    final generation = _generation;
+    _queued.add(operation.id);
+    _releaseRetries ??= ref.keepAlive().close;
+    state = AsyncData(
+      ThreadMessages(_merge(_messages, [_pendingOf(operation, owner)])),
+    );
+    return _serialize(() async {
+      try {
+        if (!_current(owner, generation) ||
+            !_outgoing.containsKey(operation.id)) {
+          return false;
+        }
+        return await _sendAttachment(operation);
+      } finally {
+        _queued.remove(operation.id);
+      }
+    });
+  }
+
+  MessageEntity _pendingOf(OutgoingAttachment operation, String? owner) =>
+      MessageEntity(
+        id: operation.id,
+        conversationId: conversationId,
+        senderId: owner ?? '',
+        sender: ref.read(currentUserProvider),
+        content: operation.content,
+        type: operation.type,
+        delivery: MessageDelivery.sent,
+        sentAt: operation.queuedAt,
+        attachments: operation.paths,
+        attachmentDetails: operation.details,
+        replyToId: operation.replyTo,
+        isPending: true,
+      );
+
+  /// The failed text bubble a confirmed message of this user repeats.
+  ///
+  /// A send whose response was lost is reported as failed although the
+  /// server kept it: once the message comes back, the failed copy goes.
+  String? _failedEchoOf(MessageEntity confirmed) {
+    final content = confirmed.content.trim();
+    if (content.isEmpty || confirmed.type != MessageType.text) return null;
+    for (final operation in _outgoing.values) {
+      if (operation.paths.isEmpty &&
+          !_queued.contains(operation.id) &&
+          operation.content == content &&
+          operation.replyTo == confirmed.replyToId &&
+          // An older message with the same words is not this one; the margin
+          // absorbs a server clock slightly behind the device.
+          !confirmed.sentAt.isBefore(
+            operation.queuedAt.subtract(const Duration(minutes: 2)),
+          )) {
+        return operation.id;
+      }
+    }
+    return null;
+  }
+
+  void _releaseIfIdle() {
+    if (_outgoing.isEmpty) {
+      _releaseRetries?.call();
+      _releaseRetries = null;
     }
   }
 
@@ -525,37 +712,15 @@ class Thread extends _$Thread {
       details: List.unmodifiable(details),
     );
     _outgoing[operation.id] = operation;
-    if (_sending) {
-      final failed = MessageEntity(
-        id: operation.id,
-        conversationId: conversationId,
-        senderId: _owner ?? '',
-        sender: ref.read(currentUserProvider),
-        content: content,
-        type: type,
-        delivery: MessageDelivery.sent,
-        sentAt: DateTime.now(),
-        attachments: operation.paths,
-        attachmentDetails: operation.details,
-        replyToId: replyTo,
-        isFailed: true,
-      );
-      state = AsyncData(ThreadMessages(_merge(_messages, [failed])));
-      _releaseRetries ??= ref.keepAlive().close;
-      return false;
-    }
-    return _sendAttachment(operation);
+    return _enqueue(operation);
   }
 
   Future<void> discardAttachment(String id) async {
-    if (_sending) return;
+    if (_queued.contains(id)) return;
     final operation = _outgoing.remove(id);
     if (operation == null) return;
     operation.progress.dispose();
-    if (_outgoing.isEmpty) {
-      _releaseRetries?.call();
-      _releaseRetries = null;
-    }
+    _releaseIfIdle();
     state = AsyncData(
       ThreadMessages(_messages.where((m) => m.id != id).toList()),
     );
@@ -568,31 +733,20 @@ class Thread extends _$Thread {
 
   Future<bool> retryAttachment(String id) async {
     final operation = _outgoing[id];
-    return operation != null && !_sending ? _sendAttachment(operation) : false;
+    if (operation == null || _queued.contains(id)) return false;
+    operation.queuedAt = DateTime.now();
+    return _enqueue(operation);
   }
 
   Future<bool> _sendAttachment(OutgoingAttachment operation) async {
     final owner = _owner;
     final generation = _generation;
     final lease = ref.keepAlive();
-    _sending = true;
     // A retry resumes after the files that already reached the server.
-    operation.progress.value =
-        operation.mediaIds.length / operation.paths.length;
-    final pending = MessageEntity(
-      id: operation.id,
-      conversationId: conversationId,
-      senderId: owner ?? '',
-      sender: ref.read(currentUserProvider),
-      content: operation.content,
-      type: operation.type,
-      delivery: MessageDelivery.sent,
-      sentAt: DateTime.now(),
-      attachments: operation.paths,
-      attachmentDetails: operation.details,
-      replyToId: operation.replyTo,
-      isPending: true,
-    );
+    operation.progress.value = operation.paths.isEmpty
+        ? 0
+        : operation.mediaIds.length / operation.paths.length;
+    final pending = _pendingOf(operation, owner);
     state = AsyncData(ThreadMessages(_merge(_messages, [pending])));
     bool sent = false;
     try {
@@ -662,12 +816,10 @@ class Thread extends _$Thread {
         state = AsyncData(ThreadMessages(_merge(const [], retained)));
       }
       if (_outgoing.isEmpty) {
-        _releaseRetries?.call();
-        _releaseRetries = null;
+        _releaseIfIdle();
       } else if (_current(owner, generation)) {
         _releaseRetries ??= ref.keepAlive().close;
       }
-      _sending = false;
       lease.close();
     }
   }
@@ -692,6 +844,10 @@ class Thread extends _$Thread {
         .firstOrNull
         ?.url;
   }
+
+  /// Fetches [messageId] again, for fresh signed links to its attachments.
+  Future<void> refreshMessageAttachments(String messageId) =>
+      _refreshMessage(messageId);
 
   Future<String?> refreshVoiceSource(String messageId) async {
     final owner = _owner;
@@ -920,7 +1076,21 @@ class Thread extends _$Thread {
               )
               .toList();
           if (reachedStart) hasMore = false;
-          _publish(_merge(retained, collected), validatedAt: startedAt);
+          final echoes = {
+            for (final message in collected)
+              if (message.senderId == owner) ?_failedEchoOf(message),
+          };
+          for (final id in echoes) {
+            _outgoing.remove(id)?.progress.dispose();
+          }
+          if (echoes.isNotEmpty) _releaseIfIdle();
+          _publish(
+            _merge(
+              retained.where((m) => !echoes.contains(m.id)).toList(),
+              collected,
+            ),
+            validatedAt: startedAt,
+          );
         }
       } while (_refreshAgain && _current(owner, generation));
     } finally {
@@ -929,6 +1099,30 @@ class Thread extends _$Thread {
       if (identical(_refreshDone, completion)) _refreshDone = null;
     }
   }
+}
+
+/// Whether a cached thread can be shown without asking the server for news.
+///
+/// The cache is always shown: this only decides if a background catch-up is
+/// needed. The local copy is kept up to date by the realtime events of the
+/// inbox, so its age alone is no reason to ask the server again: only an
+/// inbox entry reporting activity later than the copy's last message is, or
+/// a copy that was never confirmed by the server, or a thread missing from
+/// the inbox. Going back and forth between the inbox and a thread costs no
+/// request.
+@visibleForTesting
+bool isThreadSnapshotCurrent(
+  ThreadSnapshot snapshot, {
+  required ConversationListEntry? entry,
+  required String? owner,
+}) {
+  final validatedAt = snapshot.validatedAt;
+  if (entry == null || validatedAt == null) return false;
+  final readable = entry.ticketId == null
+      ? !entry.isSupport
+      : entry.assigneeId == owner;
+  final latest = snapshot.messages.lastOrNull?.sentAt ?? validatedAt;
+  return readable && !entry.date.isAfter(latest);
 }
 
 /// Identifiant du compte connecté, pour distinguer ses propres bulles.
