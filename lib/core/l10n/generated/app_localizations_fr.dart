@@ -1119,6 +1119,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get chatMessageDeleted => 'Message supprimé';
 
   @override
+  String get chatMessageEdited => 'Modifié';
+
+  @override
+  String get callTraceVoice => 'Appel vocal';
+
+  @override
+  String get callTraceMissed => 'Appel vocal manqué';
+
+  @override
+  String get callTraceCallBack => 'Touchez pour rappeler';
+
+  @override
   String get chatAttachDocument => 'Document';
 
   @override
@@ -1532,7 +1544,23 @@ class AppLocalizationsFr extends AppLocalizations {
   String get chatForwardEmpty => 'Aucun destinataire trouvé';
 
   @override
-  String get chatForwardConfirmed => 'Messages transférés';
+  String chatForwardStarted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Transfert en cours vers $count destinataires…',
+      one: 'Transfert en cours…',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatForwardIncomplete =>
+      'Des messages transférés ne sont pas partis. Ouvrez la conversation pour réessayer.';
+
+  @override
+  String get chatForwardLost =>
+      'Le transfert n’a pas pu se faire. Vérifiez la connexion, puis transférez à nouveau.';
 
   @override
   String get chatForwardFailed =>

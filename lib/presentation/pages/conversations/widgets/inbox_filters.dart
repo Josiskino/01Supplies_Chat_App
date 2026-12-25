@@ -32,10 +32,12 @@ class InboxFilters extends StatelessWidget {
   const InboxFilters({
     super.key,
     required this.support,
+    this.whatsapp = false,
     required this.value,
     required this.onChanged,
   });
 
+  final bool whatsapp;
   final bool support;
   final InboxFilter value;
   final ValueChanged<InboxFilter> onChanged;
@@ -45,8 +47,11 @@ class InboxFilters extends StatelessWidget {
     final l10n = LocalizationHelper.of(context);
     final options = [
       for (final option in InboxFilter.values)
-        if (support ||
-            (option != InboxFilter.mine && option != InboxFilter.unclaimed))
+        if (switch (option) {
+          InboxFilter.mine => support || whatsapp,
+          InboxFilter.unclaimed => support && !whatsapp,
+          _ => true,
+        })
           option,
     ];
     final primary = options.take(3).toList();

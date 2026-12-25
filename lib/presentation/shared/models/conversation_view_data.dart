@@ -61,7 +61,11 @@ class ConversationListItemData {
     this.orderNumber,
     this.ticketState = InboxTicketState.none,
     this.assigneeName,
+    this.whatsapp = false,
   });
+
+  /// The conversation comes from WhatsApp, through Wattisend.
+  final bool whatsapp;
 
   final String id;
   final String name;
@@ -108,7 +112,10 @@ class ConversationListItemData {
       // ouvre le fil et sert de canal temps réel.
       id: entry.conversationId,
       peerRole: entry.peerRole,
-      kindLabel: showPeerRole
+      whatsapp: entry.isWhatsApp,
+      kindLabel: entry.isWhatsApp
+          ? 'WhatsApp'
+          : showPeerRole
           ? entry.peerRoleLabel
           : [
               isSupport ? 'Support' : 'Direct',
@@ -127,7 +134,11 @@ class ConversationListItemData {
       // l'information qui décide de l'action dans une file partagée.
       isStarred: entry.isUnclaimed,
       orderNumber: entry.orderNumber,
-      ticketState: !isSupport
+      ticketState: entry.isWhatsApp
+          ? (currentUserId != null && assignee == currentUserId
+                ? InboxTicketState.mine
+                : InboxTicketState.none)
+          : !isSupport
           ? InboxTicketState.none
           : entry.isUnclaimed
           ? InboxTicketState.unclaimed
@@ -143,7 +154,7 @@ class ConversationListItemData {
 }
 
 /// Tracé neutre d'une note vocale dont l'API ne donne pas la forme d'onde.
-const List<double> _flatWave = [
+const List<double> flatWaveform = [
   0.35,
   0.5,
   0.65,
@@ -167,6 +178,39 @@ const List<double> _flatWave = [
 ];
 
 /// Un message du fil de discussion (colonne 4).
+enum ChatChoiceKind { reply, link, list, location, form, catalog }
+
+/// One line at the bottom of a bubble: a button of the message.
+class ChatChoice {
+  const ChatChoice(this.kind, this.label, {this.uri});
+
+  final ChatChoiceKind kind;
+  final String label;
+
+  /// Where a link leads; null for what only the customer can press.
+  final Uri? uri;
+}
+
+typedef ChatChoiceRow = ({String title, String? description});
+typedef ChatChoiceSection = ({String? title, List<ChatChoiceRow> rows});
+
+/// What a WhatsApp message offers the customer under its text.
+class ChatChoices {
+  const ChatChoices({
+    required this.actions,
+    this.header,
+    this.footer,
+    this.sections = const [],
+  });
+
+  final List<ChatChoice> actions;
+  final String? header;
+  final String? footer;
+
+  /// Content of the list a [ChatChoiceKind.list] button opens.
+  final List<ChatChoiceSection> sections;
+}
+
 class ChatMessageData {
   const ChatMessageData({
     required this.id,
@@ -186,6 +230,9 @@ class ChatMessageData {
     this.documents = const [],
     this.status = MessageStatus.read,
     this.isTyping = false,
+    this.edited = false,
+    this.choices,
+    this.isSticker = false,
   }) : isOutgoing = isOutgoing ?? isMine;
 
   final String id;
@@ -217,8 +264,17 @@ class ChatMessageData {
   /// Acheminement du message. N'a de sens que sur les messages émis.
   final MessageStatus status;
 
+  /// Its author changed the text after sending it.
+  final bool edited;
+
   /// Bulle d'indicateur de saisie, sans texte.
   final bool isTyping;
+
+  /// Its picture is a sticker: shown alone, without a frame.
+  final bool isSticker;
+
+  /// Buttons, link or list the message came with.
+  final ChatChoices? choices;
 
   /// Horodatage réel, qui sert au regroupement par jour.
   ///
@@ -321,8 +377,9 @@ class ChatMessageData {
           ? (isMine ? null : peerName)
           : (message.authorName.isEmpty ? null : message.authorName),
       avatarUrl: DemoData.enabled ? null : message.sender?.avatarUrl,
-      senderRole: message.sender?.role?.wireName,
+      senderRole: message.sender?.contactRole?.wireName,
       reaction: message.reaction,
+      edited: message.editedAt != null,
       replyTo: message.replyToId == null
           ? null
           : ChatReplyPreview(
@@ -346,7 +403,7 @@ class ChatMessageData {
       voice: message.type == MessageType.audio
           ? VoiceNoteData(
               duration: Duration.zero,
-              waveform: _flatWave,
+              waveform: flatWaveform,
               source: message.attachments.firstOrNull,
             )
           : null,
@@ -539,7 +596,7 @@ class ContactProfileData {
   factory ContactProfileData.fromUser(UserEntity user) => ContactProfileData(
     name: user.displayName,
     userId: user.id,
-    role: user.role?.label ?? '',
+    role: user.contactRole?.label ?? '',
     avatarUrl: user.avatarUrl,
     phone: user.phones.isEmpty ? null : user.phones.first,
     email: user.email,

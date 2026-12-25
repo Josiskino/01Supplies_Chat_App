@@ -245,7 +245,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (incoming) ...[
-                        _RoundCallButton(
+                        RoundCallButton(
                           icon: Icons.call_end,
                           label: l10n.incomingCallDecline,
                           color: Colors.red,
@@ -253,7 +253,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                               ? null
                               : () => actions.reject(call!.id),
                         ),
-                        _RoundCallButton(
+                        RoundCallButton(
                           icon: Icons.call,
                           label: l10n.incomingCallAccept,
                           color: Colors.green,
@@ -264,7 +264,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                         ),
                       ] else if (call != null && call.isActive) ...[
                         if (canControl)
-                          _RoundCallButton(
+                          RoundCallButton(
                             icon: state.muted ? Icons.mic_off : Icons.mic,
                             label: state.muted
                                 ? l10n.callUnmute
@@ -278,7 +278,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                                       )
                                       .setMuted(!state.muted),
                           ),
-                        _RoundCallButton(
+                        RoundCallButton(
                           icon: Icons.call_end,
                           label: l10n.callHangUp,
                           color: Colors.red,
@@ -287,7 +287,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                         ),
                         // Desktop has no earpiece to switch from.
                         if (canControl && !AppPlatform.current.isDesktop)
-                          _RoundCallButton(
+                          RoundCallButton(
                             key: const ValueKey('call-speaker'),
                             icon: callRouteIcon(state),
                             label: callRouteLabel(l10n, state),
@@ -317,8 +317,8 @@ const _silent = AlwaysStoppedAnimation<double>(0);
 
 /// Circular call control with its label underneath; the whole column is the
 /// tap target.
-class _RoundCallButton extends StatelessWidget {
-  const _RoundCallButton({
+class RoundCallButton extends StatelessWidget {
+  const RoundCallButton({
     super.key,
     required this.icon,
     required this.label,

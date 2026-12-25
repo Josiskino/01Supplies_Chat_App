@@ -178,6 +178,11 @@ void main() {
       ),
     );
     await tester.pump();
+    // At the edge of the bar, where the composer has its own send button.
+    expect(
+      tester.getRect(find.byKey(const ValueKey('voice-send'))).right,
+      greaterThan(320 - 12),
+    );
     for (final action in ['pause', 'resume', 'pause', 'review']) {
       await tester.tap(find.byKey(ValueKey('voice-$action')));
       await tester.pump();

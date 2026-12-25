@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:supplies_calls/support.dart';
 
+import '../whatsapp/whatsapp_calls.dart';
+import '../whatsapp/whatsapp_repository.dart';
+
 part 'agent_calls.g.dart';
 
 /// Agent-side view of the support calls state.
@@ -200,13 +203,21 @@ class MissedCallsSeen extends _$MissedCallsSeen {
 int missedCallsCount(Ref ref) {
   final calls = ref.watch(agentCallsProvider);
   final seen = ref.watch(missedCallsSeenProvider);
-  return calls.history
-      .where(
-        (call) =>
-            supportCallMissedFor(call, calls.identity) &&
-            (seen == null || (call.endedAt ?? call.expiresAt).isAfter(seen)),
-      )
-      .map((call) => call.id)
-      .toSet()
-      .length;
+  final whatsApp = ref.watch(whatsAppCallsProvider).where((call) {
+    final ended = DateTime.tryParse(call['ended_at']?.toString() ?? '');
+    return WhatsAppRepository.isMissedCall(call) &&
+        ended != null &&
+        (seen == null || ended.isAfter(seen));
+  });
+  return whatsApp.length +
+      calls.history
+          .where(
+            (call) =>
+                supportCallMissedFor(call, calls.identity) &&
+                (seen == null ||
+                    (call.endedAt ?? call.expiresAt).isAfter(seen)),
+          )
+          .map((call) => call.id)
+          .toSet()
+          .length;
 }

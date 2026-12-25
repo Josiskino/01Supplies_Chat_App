@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/widgets.dart';
+import 'package:supplies_chat_app/core/services/whatsapp_updates.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -248,6 +249,46 @@ void main() {
       expect(received.single.author, 'Nouveau message support');
       expect(received.single.preview, isNot(contains('private text')));
       expect(received.single.conversationId, 'unclaimed');
+      await sub.cancel();
+    },
+  );
+  test('Duplicate WhatsApp pushes produce one alert', () async {
+    await setup();
+    final received = <IncomingMessage>[];
+    final sub = service.incomingMessages.listen(received.add);
+    final data = <String, dynamic>{
+      'recipientId': 'me',
+      'notify': true,
+      'conversationId': 'wa:abc',
+      'messageId': 'wa-msg',
+    };
+    service.handleNotification({...data, 'type': 'message.new'});
+    service.handleNotification({...data, 'type': 'message.new'});
+    await Future<void>.delayed(Duration.zero);
+    expect(received, hasLength(1));
+    expect(received.single.conversationId, 'wa:abc');
+    await sub.cancel();
+  });
+  test(
+    'a delayed push stays silent after leaving an open WhatsApp thread',
+    () async {
+      await setup();
+      final received = <IncomingMessage>[];
+      final sub = service.incomingMessages.listen(received.add);
+      final updates = container.read(whatsappUpdatesProvider);
+      updates.visible['page'] = 'wa:abc';
+      final data = <String, dynamic>{
+        'recipientId': 'me',
+        'notify': true,
+        'conversationId': 'wa:abc',
+        'messageId': 'wa-msg',
+      };
+      service.handleNotification({...data, 'type': 'message.new'});
+      await Future<void>.delayed(Duration.zero);
+      updates.visible.clear();
+      service.handleNotification({...data, 'type': 'message.new'});
+      await Future<void>.delayed(Duration.zero);
+      expect(received, isEmpty);
       await sub.cancel();
     },
   );

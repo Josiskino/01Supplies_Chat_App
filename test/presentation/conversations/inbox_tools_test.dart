@@ -327,7 +327,10 @@ void main() {
       );
       typing.add({'someone': 'Client'});
       await tester.pumpAndSettle();
-      expect(find.textContaining('écrit…', findRichText: true), findsOneWidget);
+      expect(
+        find.textContaining('En train d’écrire…', findRichText: true),
+        findsOneWidget,
+      );
       expect(
         find.textContaining('Order status', findRichText: true),
         findsNothing,

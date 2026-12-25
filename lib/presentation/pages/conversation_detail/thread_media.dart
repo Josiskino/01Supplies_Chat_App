@@ -6,14 +6,15 @@ import 'package:iconsax/iconsax.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/constants/app_ui_route.dart';
 import '../../../core/platform/platform_ui_provider.dart';
-import '../../../core/providers/messaging/message_provider.dart';
 import '../../../core/utils/chat_date_formatter.dart';
 import '../../../core/utils/chat_link.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
+import '../../shared/thread_history.dart';
 import '../../widgets/app_network_image.dart';
+import '../../widgets/photo/image_source.dart';
 import '../search/search_screen.dart';
 import 'widgets/attachment_menu.dart';
 
@@ -184,7 +185,7 @@ class _ThreadMediaScreenState extends ConsumerState<ThreadMediaScreen> {
   Future<void> _older() async {
     setState(() => _loadingOlder = true);
     try {
-      await ref.read(threadProvider(_id).notifier).loadOlder();
+      await readOlderMessages(ref, _id);
     } catch (_) {
       // The button stays, for another try.
     } finally {
@@ -196,14 +197,11 @@ class _ThreadMediaScreenState extends ConsumerState<ThreadMediaScreen> {
   Widget build(BuildContext context) {
     final l = LocalizationHelper.of(context);
     final theme = Theme.of(context);
-    final state = ref.watch(threadProvider(_id)).value;
-    final messages = state is ThreadMessages
-        ? state.messages
-        : const <MessageEntity>[];
+    final messages =
+        ref.watch(threadHistoryProvider(_id)) ?? const <MessageEntity>[];
     final all = collectThreadMedia(messages);
     final shown = all.where(_accepts).toList();
-    final more =
-        messages.isNotEmpty && ref.read(threadProvider(_id).notifier).hasMore;
+    final more = messages.isNotEmpty && hasOlderMessages(ref, _id);
     final now = DateTime.now();
     final sections = <String, List<ThreadMediaItem>>{};
     for (final item in shown) {
@@ -341,13 +339,31 @@ class ThreadMediaTile extends StatelessWidget {
           if (item.kind == ThreadMediaKind.photo)
             ColoredBox(
               color: placeholder,
-              child: AppNetworkImage(
-                url: item.url,
-                durable: true,
-                fit: BoxFit.cover,
-                cacheWidth: 360,
-                errorIconSize: 22,
-              ),
+              // A WhatsApp picture is a file of the device.
+              child: item.url?.startsWith('/') == true
+                  ? Image(
+                      image: ResizeImage.resizeIfNeeded(
+                        360,
+                        null,
+                        imageProviderFor(item.url!),
+                      ),
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, _, _) => Icon(
+                        Icons.image_outlined,
+                        size: 22,
+                        color: DesignTokens.getTextColorWithOpacity(
+                          context,
+                          0.45,
+                        ),
+                      ),
+                    )
+                  : AppNetworkImage(
+                      url: item.url,
+                      durable: true,
+                      fit: BoxFit.cover,
+                      cacheWidth: 360,
+                      errorIconSize: 22,
+                    ),
             )
           else
             const ColoredBox(color: Color(0xFF2B2B2B)),

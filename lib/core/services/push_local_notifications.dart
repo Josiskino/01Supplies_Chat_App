@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../../domain/entity/messaging/conversation_list_entry.dart';
 import 'push_message.dart';
+import 'push_picture.dart';
 import 'push_read_receipts.dart';
 
 abstract interface class PushLocalNotifications {
@@ -14,7 +17,22 @@ abstract interface class PushLocalNotifications {
   Future<void> dispose();
 }
 
+/// What a notification replaces: one per WhatsApp conversation, whose messages
+/// pile up in it, and one per message elsewhere.
+String pushNotificationKey(PushMessage message) {
+  final conversation = message.data['conversationId']?.toString() ?? '';
+  if (conversation.startsWith(ConversationListEntry.whatsAppPrefix)) {
+    return conversation;
+  }
+  return message.dedupeId ??
+      '${message.data['type']}:${message.data['conversationId']}:${message.data['createdAt']}';
+}
+
 class NativePushLocalNotifications implements PushLocalNotifications {
+  NativePushLocalNotifications({this.picture = downloadPushPicture});
+
+  /// Brings the picture of a message on the device.
+  final Future<File?> Function(String path) picture;
   final _plugin = FlutterLocalNotificationsPlugin();
   Future<void>? _initializing;
   bool _disposed = false;
@@ -97,10 +115,16 @@ class NativePushLocalNotifications implements PushLocalNotifications {
   @override
   Future<void> show(PushMessage message) async {
     await initialize();
-    final key =
-        message.dedupeId ??
-        '${message.data['type']}:${message.data['conversationId']}:${message.data['createdAt']}';
+    final key = pushNotificationKey(message);
     final identifier = pushNotificationIdentifier(key);
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    if (android != null &&
+        key.startsWith(ConversationListEntry.whatsAppPrefix)) {
+      return _showConversation(android, identifier, key, message);
+    }
     await _plugin.show(
       identifier,
       message.title,
@@ -118,6 +142,91 @@ class NativePushLocalNotifications implements PushLocalNotifications {
       ),
       payload: jsonEncode(message.data),
     );
+  }
+
+  static AndroidNotificationDetails _details(
+    StyleInformation style, {
+    AndroidBitmap<Object>? largeIcon,
+    bool silent = false,
+  }) => AndroidNotificationDetails(
+    '01chat_messages',
+    'Messages',
+    channelDescription: 'Messages 01 Chat',
+    importance: Importance.high,
+    priority: Priority.high,
+    icon: 'ic_stat_chat',
+    category: AndroidNotificationCategory.message,
+    styleInformation: style,
+    largeIcon: largeIcon,
+    silent: silent,
+    onlyAlertOnce: silent,
+  );
+
+  /// The last messages of a customer, then the picture when there is one.
+  Future<void> _showConversation(
+    AndroidFlutterLocalNotificationsPlugin android,
+    int identifier,
+    String conversation,
+    PushMessage message,
+  ) async {
+    MessagingStyleInformation? shown;
+    try {
+      shown = await android.getActiveNotificationMessagingStyle(identifier);
+    } catch (_) {
+      // An old Android cannot tell: the new message shows alone.
+    }
+    final earlier = shown?.messages ?? const <Message>[];
+    final payload = jsonEncode(message.data);
+    await android.show(
+      identifier,
+      message.title,
+      message.body,
+      notificationDetails: _details(
+        MessagingStyleInformation(
+          const Person(name: 'Vous', key: 'me'),
+          messages: [
+            ...earlier.skip(earlier.length > 5 ? earlier.length - 5 : 0),
+            Message(
+              message.body,
+              DateTime.tryParse('${message.data['createdAt']}')?.toLocal() ??
+                  DateTime.now(),
+              Person(name: message.title, key: conversation),
+            ),
+          ],
+        ),
+      ),
+      payload: payload,
+    );
+    final path = message.data['image'];
+    if (path is! String) return;
+    // The text is there already: a picture that does not come changes nothing.
+    final file = await picture(path);
+    if (file == null) return;
+    try {
+      final active = await android.getActiveNotifications();
+      // Opened or swiped away meanwhile: it does not come back.
+      if (!active.any((notification) => notification.id == identifier)) return;
+      final bitmap = FilePathAndroidBitmap(file.path);
+      await android.show(
+        identifier,
+        message.title,
+        message.body,
+        notificationDetails: _details(
+          BigPictureStyleInformation(
+            bitmap,
+            contentTitle: message.title,
+            summaryText: message.body,
+            hideExpandedLargeIcon: true,
+          ),
+          largeIcon: bitmap,
+          silent: true,
+        ),
+        payload: payload,
+      );
+    } finally {
+      // Android keeps its own copy.
+      if (await file.exists()) await file.delete();
+    }
   }
 
   @override

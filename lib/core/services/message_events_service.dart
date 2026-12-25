@@ -1,3 +1,4 @@
+import 'whatsapp_updates.dart';
 import 'dart:async';
 import 'package:dio/dio.dart' show CancelToken;
 import '../../data/models/messaging/message_model.dart';
@@ -599,7 +600,14 @@ class MessageEventsService with WidgetsBindingObserver {
       return;
     }
     final messageId = data['messageId']?.toString();
-    if (messageId == null || !_socketMessages.contains(messageId)) {
+    if (id.startsWith('wa:')) {
+      final updates = _ref.read(whatsappUpdatesProvider);
+      updates.changes.add(id);
+      if (updates.showing(id)) {
+        _rememberIncoming(messageId);
+        return;
+      }
+    } else if (messageId == null || !_socketMessages.contains(messageId)) {
       _logger.debug(
         'Message $messageId not seen on the socket, catching up $id',
         feature: 'Realtime',
@@ -635,11 +643,15 @@ class MessageEventsService with WidgetsBindingObserver {
     if (ids.length > 256) ids.remove(ids.first);
   }
 
+  bool _rememberIncoming(String? messageId) {
+    if (messageId == null || messageId.isEmpty) return true;
+    if (!_incomingSeen.add(messageId)) return false;
+    if (_incomingSeen.length > 256) _incomingSeen.remove(_incomingSeen.first);
+    return true;
+  }
+
   void _emitIncoming(String? messageId, IncomingMessage message) {
-    if (messageId != null && messageId.isNotEmpty) {
-      if (!_incomingSeen.add(messageId)) return;
-      if (_incomingSeen.length > 256) _incomingSeen.remove(_incomingSeen.first);
-    }
+    if (!_rememberIncoming(messageId)) return;
     _incoming.add(message);
   }
 

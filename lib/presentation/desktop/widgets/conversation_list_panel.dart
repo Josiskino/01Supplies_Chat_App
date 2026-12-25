@@ -1,3 +1,4 @@
+import '../../pages/whatsapp/whatsapp_inbox.dart';
 import 'package:flutter/material.dart';
 import 'package:iconsax/iconsax.dart';
 
@@ -89,6 +90,7 @@ class ConversationListPanel extends StatelessWidget {
                 ],
               ),
             ),
+            const WhatsAppEntry(),
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
               child: _SearchField(

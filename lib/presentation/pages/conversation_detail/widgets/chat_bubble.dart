@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/l10n/generated/app_localizations.dart';
+import '../../../../core/utils/chat_formatting.dart';
 import '../../../../core/utils/chat_link.dart';
 import '../../../../core/utils/chat_message_links.dart';
 import '../../../../core/utils/chat_location_message.dart';
@@ -16,7 +17,9 @@ import '../../../shared/models/conversation_view_data.dart';
 import 'chat_link_preview.dart';
 import 'chat_phone_actions.dart';
 import 'document_tile.dart';
+import 'message_choices.dart';
 import 'photo_stack.dart';
+import 'sticker_message.dart';
 import 'sticky_date_list.dart';
 import 'voice_note_bubble.dart';
 import 'widest_column.dart';
@@ -47,6 +50,7 @@ class ChatBubble extends StatelessWidget {
     this.resolveVoiceSource,
     this.onTapQuote,
     this.onOpenGallery,
+    this.onOpenSticker,
     this.onRetryImages,
     this.onOpenDocument,
     this.onSaveDocument,
@@ -83,6 +87,9 @@ class ChatBubble extends StatelessWidget {
 
   /// Appelé au tap sur un lot de photos, avec toutes les images du message.
   final ValueChanged<List<String>>? onOpenGallery;
+
+  /// Touching a sticker.
+  final VoidCallback? onOpenSticker;
 
   /// Renews the links of this message's pictures before they load again.
   final Future<void> Function()? onRetryImages;
@@ -131,7 +138,12 @@ class ChatBubble extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final isOutgoing = message.isOutgoing;
     final status = message.isMine && !isPreview ? message.status : null;
+    final timeLabel = message.edited
+        ? '${AppLocalizations.of(context)?.chatMessageEdited ?? 'Modifié'} ${message.timeLabel}'
+              .trim()
+        : message.timeLabel;
     final location = message.location;
+    final choices = message.choices;
     final links = location == null && !message.isVoice && !message.isTyping
         ? ChatLink.extract(message.text).toList(growable: false)
         : const <ChatLink>[];
@@ -289,7 +301,21 @@ class ChatBubble extends StatelessWidget {
                       // dans Messages : un lot d'images enfermé dans un
                       // fond coloré paraîtrait encadré, et le fond
                       // n'apporte rien à un contenu qui porte déjà le sien.
-                      if (message.hasAttachments)
+                      if (message.isSticker && message.hasAttachments)
+                        StickerMessage(
+                          path: message.attachments.first,
+                          alignEnd: isOutgoing,
+                          onTap: onOpenSticker,
+                          onMissing: onRetryImages,
+                          meta: hasBubble || timeLabel.isEmpty
+                              ? null
+                              : _BubbleTime(
+                                  label: timeLabel,
+                                  status: status,
+                                  foreground: Colors.white,
+                                ),
+                        )
+                      else if (message.hasAttachments)
                         Padding(
                           padding: EdgeInsets.only(
                             bottom: hasBubble ? DesignTokens.spaceS : 0,
@@ -303,7 +329,7 @@ class ChatBubble extends StatelessWidget {
                             // Sans bulle, l'heure n'a aucune ligne où se
                             // glisser : la pile la pose sur la photo, à la
                             // place que sa géométrie lui laisse.
-                            timeLabel: hasBubble ? null : message.timeLabel,
+                            timeLabel: hasBubble ? null : timeLabel,
                             timeTrailing: status == null
                                 ? null
                                 : _Receipt(
@@ -316,7 +342,10 @@ class ChatBubble extends StatelessWidget {
                           ),
                         ),
                       if (hasBubble)
-                        Container(
+                        _ChoicesFrame(
+                          choices: choices,
+                          foreground: foreground,
+                          interactive: !isPreview,
                           padding: hasLink
                               ? const EdgeInsets.fromLTRB(3, 3, 3, 7)
                               : location != null
@@ -336,6 +365,16 @@ class ChatBubble extends StatelessWidget {
                           // under a wider quote or link preview.
                           child: WidestColumn(
                             children: [
+                              if (choices?.header case final header?)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    header,
+                                    style: theme.textTheme.bodyMedium!
+                                        .merge(AppleType.headline)
+                                        .copyWith(color: foreground),
+                                  ),
+                                ),
                               if (message.replyTo != null)
                                 Padding(
                                   padding: const EdgeInsets.only(
@@ -370,10 +409,10 @@ class ChatBubble extends StatelessWidget {
                                       ChatLocation.label,
                                   textColor: foreground,
                                   metaColor: foreground.withValues(alpha: 0.6),
-                                  meta: message.timeLabel.isEmpty
+                                  meta: timeLabel.isEmpty
                                       ? null
                                       : _BubbleTime(
-                                          label: message.timeLabel,
+                                          label: timeLabel,
                                           status: status,
                                           foreground: foreground,
                                         ),
@@ -410,28 +449,45 @@ class ChatBubble extends StatelessWidget {
                                     status: status,
                                     key: ValueKey(message.id),
                                     isPreview: isPreview,
+                                    // A question reads whole above its
+                                    // buttons.
+                                    previewLines: choices == null ? 6 : 24,
                                     text: message.text,
                                     links: links,
                                     linkColor: linkColor,
                                     disclosureColor: disclosureColor,
-                                    timeLabel: message.timeLabel,
+                                    timeLabel: timeLabel,
                                     foreground: foreground,
                                   ),
                                 ),
                               ],
+                              if (choices?.footer case final footer?)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    footer,
+                                    style: theme.textTheme.labelSmall
+                                        ?.merge(AppleType.footnote)
+                                        .copyWith(
+                                          color: foreground.withValues(
+                                            alpha: 0.7,
+                                          ),
+                                        ),
+                                  ),
+                                ),
                               // Les bulles sans texte portent leur heure en
                               // dessous : il n'y a pas de ligne dans laquelle la
                               // glisser.
                               if ((message.isVoice ||
                                       (message.hasDocuments &&
                                           message.text.isEmpty)) &&
-                                  message.timeLabel.isNotEmpty)
+                                  timeLabel.isNotEmpty)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
                                   child: Align(
                                     alignment: Alignment.centerRight,
                                     child: _BubbleTime(
-                                      label: message.timeLabel,
+                                      label: timeLabel,
                                       status: status,
                                       foreground: foreground,
                                     ),
@@ -473,6 +529,46 @@ class ChatBubble extends StatelessWidget {
                 timeLabel: message.timeLabel,
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The coloured bubble, with the buttons of the message across its bottom.
+class _ChoicesFrame extends StatelessWidget {
+  const _ChoicesFrame({
+    required this.choices,
+    required this.foreground,
+    required this.interactive,
+    required this.padding,
+    required this.decoration,
+    required this.child,
+  });
+
+  final ChatChoices? choices;
+  final Color foreground;
+  final bool interactive;
+  final EdgeInsets padding;
+  final BoxDecoration decoration;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final choices = this.choices;
+    if (choices == null) {
+      return Container(padding: padding, decoration: decoration, child: child);
+    }
+    return DecoratedBox(
+      decoration: decoration,
+      child: WidestColumn(
+        children: [
+          Padding(padding: padding, child: child),
+          MessageChoices(
+            choices: choices,
+            foreground: foreground,
+            interactive: interactive,
+          ),
         ],
       ),
     );
@@ -816,6 +912,7 @@ class _TextWithTime extends StatefulWidget {
   const _TextWithTime({
     super.key,
     required this.isPreview,
+    required this.previewLines,
     required this.text,
     required this.links,
     required this.status,
@@ -826,6 +923,9 @@ class _TextWithTime extends StatefulWidget {
   });
 
   final bool isPreview;
+
+  /// Lines shown before « Voir plus ».
+  final int previewLines;
   final String text;
   final List<ChatLink> links;
   final MessageStatus? status;
@@ -839,7 +939,7 @@ class _TextWithTime extends StatefulWidget {
 }
 
 class _TextWithTimeState extends State<_TextWithTime> {
-  static const _previewLines = 6;
+  int get _previewLines => widget.previewLines;
   bool _expanded = false;
   double? _lastHeight;
   bool _anchorTop = false;
@@ -881,17 +981,13 @@ class _TextWithTimeState extends State<_TextWithTime> {
     _recognizers.clear();
   }
 
-  static final _formatting = RegExp(
-    r'(?<![\w*~])([*_~])(?!\s)([^\n*_~]+?)(?<!\s)\1(?!\w)',
-  );
-
   void _parse() {
     _disposeRecognizers();
     final text = widget.text;
     final spans = <InlineSpan>[];
     void addFormatted(String segment) {
       var offset = 0;
-      for (final marker in _formatting.allMatches(segment)) {
+      for (final marker in ChatFormatting.pattern.allMatches(segment)) {
         if (marker.start > offset) {
           spans.add(TextSpan(text: segment.substring(offset, marker.start)));
         }

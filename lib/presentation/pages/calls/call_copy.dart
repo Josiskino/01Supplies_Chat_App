@@ -2,6 +2,8 @@ import 'package:supplies_calls/support.dart';
 
 import '../../../core/calls/agent_calls.dart';
 import '../../../core/l10n/generated/app_localizations.dart';
+import '../../../core/whatsapp/whatsapp_repository.dart';
+import '../../../core/whatsapp/whatsapp_store.dart';
 
 /// How a call reads in the history list, relative to the viewer.
 enum CallHistoryKind {
@@ -128,6 +130,30 @@ abstract final class CallCopy {
     return CallHistoryKind.incoming;
   }
 
+  /// Classifies a WhatsApp call as Wattisend reports it.
+  static CallHistoryKind whatsAppKind(WhatsAppRow call) {
+    if (call['ended_at'] == null) return CallHistoryKind.ongoing;
+    final outgoing = call['direction'] == 'outbound';
+    if (call['answered_at'] != null) {
+      return outgoing ? CallHistoryKind.outgoing : CallHistoryKind.incoming;
+    }
+    if (WhatsAppRepository.isMissedCall(call)) return CallHistoryKind.missed;
+    return call['state'] == 'declined'
+        ? CallHistoryKind.declined
+        : CallHistoryKind.noAnswer;
+  }
+
+  /// [kind] in one or two words.
+  static String kindLabel(AppLocalizations l10n, CallHistoryKind kind) =>
+      switch (kind) {
+        CallHistoryKind.ongoing => l10n.callStatusInProgress,
+        CallHistoryKind.incoming => l10n.callDirectionIncoming,
+        CallHistoryKind.outgoing => l10n.callDirectionOutgoing,
+        CallHistoryKind.missed => l10n.callStatusMissed,
+        CallHistoryKind.declined => l10n.callStatusDeclined,
+        CallHistoryKind.noAnswer => l10n.callStatusNoAnswer,
+      };
+
   /// One or two words for the history row: verbose end reasons stay on the
   /// call screen.
   static String historyLabel(
@@ -136,11 +162,7 @@ abstract final class CallCopy {
     String? viewerId,
   }) => switch (historyKind(call, viewerId: viewerId)) {
     CallHistoryKind.ongoing => status(l10n, call, viewerId: viewerId),
-    CallHistoryKind.incoming => l10n.callDirectionIncoming,
-    CallHistoryKind.outgoing => l10n.callDirectionOutgoing,
-    CallHistoryKind.missed => l10n.callStatusMissed,
-    CallHistoryKind.declined => l10n.callStatusDeclined,
-    CallHistoryKind.noAnswer => l10n.callStatusNoAnswer,
+    final kind => kindLabel(l10n, kind),
   };
 
   /// Time column of the history: the hour today, "Yesterday", then the day

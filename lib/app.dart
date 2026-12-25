@@ -11,6 +11,7 @@ import 'presentation/widgets/common/incoming_message_listener.dart';
 import 'config/theme/cupertino_theme.dart';
 import 'config/theme/theme.dart';
 import 'core/utils/localization_helper.dart';
+import 'core/whatsapp/whatsapp_phone.dart';
 import 'flavors.dart';
 import 'core/providers/messaging/message_provider.dart'
     show currentUserIdProvider;
@@ -33,6 +34,8 @@ class MyApp extends ConsumerWidget {
     ref.watch(messageEventsProvider);
     // Enregistre l'appareil auprès du backend dès qu'une session s'ouvre.
     ref.watch(pushRegistrationProvider);
+    // Et auprès de Wattisend, pour les messages des clients WhatsApp.
+    ref.watch(whatsAppPhoneProvider);
 
     final router = ref.watch(appRouterProvider);
     final playbackOwner = ref.watch(currentUserIdProvider);

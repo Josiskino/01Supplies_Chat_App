@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import '../abstract/api_client_interface.dart';
 import '../constants/api_endpoints_urls.dart';
 import '../utils/api_types.dart';
@@ -90,7 +91,14 @@ class PushNotificationService {
   Completer<void> _cancel = Completer<void>();
   String? _account;
   String? _registeredToken;
-  String? _observedToken;
+  String? get _observedToken => phoneToken.value;
+  set _observedToken(String? token) => phoneToken.value = token;
+
+  /// The Firebase token of this phone while an account is signed in: Wattisend
+  /// announces the WhatsApp messages on it, beside 01Supplies.
+  final phoneToken = ValueNotifier<String?>(null);
+  Future<String> get deviceId => _deviceIdentity.getDeviceId();
+  String get platform => _platform;
   int _generation = 0;
   bool _disposed = false;
   final Duration registrationRetryDelay;
@@ -449,6 +457,26 @@ class PushNotificationService {
           );
         });
     return _readCleanup;
+  }
+
+  /// Takes away the notification of a conversation the agent looks at. A late
+  /// one about [messageIds] will not come back.
+  Future<void> clearConversation(String id, Iterable<String> messageIds) {
+    final owner = _account;
+    if (!isSupported || owner == null || _disposed) return Future.value();
+    final ids = messageIds.toSet();
+    return _readCleanup = _readCleanup
+        .catchError((Object _) {})
+        .then((_) async {
+          await rememberReadPushMessages(owner, ids);
+          await _local.cancelMessages([id]);
+        })
+        .catchError((Object _) {
+          _logger.warning(
+            'Conversation notification cleanup unavailable',
+            feature: 'Push',
+          );
+        });
   }
 
   Future<void> dispose() async {

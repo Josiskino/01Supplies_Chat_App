@@ -40,6 +40,74 @@ Puis lancer :
 fvm flutter run --flavor development -t lib/main_development.dart
 ```
 
+## Étiquette du contact (Client, Livreur, Vendeur)
+
+Un compte peut porter plusieurs rôles. Un client devenu livreur garde `client`
+en premier et reçoit `delivery` à l'activation de son compte : il est affiché
+« Livreur » (`UserEntity.contactRole`). C'est un affichage seulement ; l'accès à
+01 Chat dépend toujours du premier rôle (`UserEntity.role`).
+
+## Transférer des messages
+
+Choisir les destinataires ferme l'écran aussitôt. `MessageForwarder` place les
+messages dans la file d'envoi de chaque conversation : ils s'y affichent tout de
+suite, avec leur horloge, puis partent un par un (téléchargement du fichier
+d'origine, envoi, message), même si l'agent change d'écran. Un échec reste dans
+sa bulle, avec « Réessayer », sans bloquer les suivants ; une bannière le dit si
+la conversation n'est pas affichée. Un message modifié ou supprimé entre-temps ne
+part pas. Comme les autres envois en attente, ceux-ci sont perdus si l'app est
+fermée complètement avant la fin.
+
+## Onglet Wattisend (WhatsApp)
+
+L'onglet s'appelle « Wattisend » ; « WhatsApp » reste le nom du canal du client
+(fiche contact, appels, bouton « WhatsApp » d'un numéro).
+
+| Version | API Wattisend | Onglet |
+|---|---|---|
+| development | `https://api-dev.wattisend.com` | ouvert (`--dart-define=WATTISEND_READ_ENABLED=false` le ferme) |
+| staging | — | fermé |
+| production | `https://api.wattisend.com` | ouvert (`--dart-define=WATTISEND_READ_ENABLED=false` le ferme) |
+
+Même ouvert, l'onglet n'apparaît que pour les comptes autorisés dans Wattisend.
+`POST /api/messaging/whatsapp/identity` doit répondre sur l'API 01Supplies du
+même environnement.
+
+- **En direct.** Wattisend annonce chaque changement par Socket.IO. L'app ouvre
+  une nouvelle connexion à chaque retour au premier plan, et vérifie toutes les
+  20 s tant qu'elle est à l'écran, au cas où une annonce se serait perdue.
+  À chaque annonce, la conversation affichée est relue aussitôt ; les droits
+  sont vérifiés à côté, sans retarder la lecture (Wattisend les contrôle à
+  chaque demande).
+- **Qui a la main.** Wattisend décide et l'annonce au web et aux téléphones en
+  même temps : l'IA, l'équipe attendue, vous, ou un collègue (web ou 01 Chat).
+  L'app affiche `holder`, `can_take_over` et `can_resume` sans rien déduire
+  (`WhatsAppHolder`). Prendre la place de quelqu'un demande une confirmation
+  et le droit de voir toute la ligne.
+- **Boutons, listes et liens.** Ils viennent du champ `interactive` de chaque
+  message et s'affichent en bas de la bulle, comme chez le client. Seuls les
+  liens et les listes s'ouvrent.
+- **Fichiers.** WhatsApp n'accepte qu'un modèle approuvé quand le client n'a pas
+  écrit depuis 24 h : le menu des pièces jointes le dit et grise le reste.
+
+- **Stickers.** L'icône à gauche du champ remplace le clavier par un panneau
+  (emojis, stickers favoris de l'agent), à la même hauteur ; « Créer »
+  en fait un avec une photo. Toucher un sticker de la conversation l'ajoute aux
+  favoris ou l'en retire. Wattisend garde les favoris (`/connect/stickers`) :
+  ils suivent l'agent d'un téléphone à l'autre, avec une copie sur l'appareil.
+- **Non lus.** Le total vient de Wattisend et il est commun à l'équipe. Ouvrir
+  une conversation le remet à zéro, sans prendre la main, sauf si un collègue la
+  tient. L'app retient aussi le total déjà vu : le badge ne compte que ce qui
+  est arrivé depuis.
+- **Notifications.** Wattisend les envoie lui-même, par le projet Firebase de
+  l'app. `WhatsAppPhone` lui donne le jeton du téléphone dès que l'accès est
+  ouvert et le retire à la déconnexion. Une seule notification par conversation,
+  avec les derniers messages : texte, « 📷 Photo », « 🎤 Message vocal », etc.
+  Sur Android la photo elle-même s'affiche dès qu'elle est téléchargée
+  (`push_picture.dart`). Sur iOS seul le texte s'affiche : montrer l'image
+  demanderait une Notification Service Extension. Ouvrir la conversation retire
+  la notification ; une conversation en sourdine n'en reçoit pas.
+
 ## Documentation
 
 Architecture, conventions et pièges connus : [`CLAUDE.md`](CLAUDE.md).

@@ -60,7 +60,7 @@ void main() {
   testWidgets('la cellule tient dans le gabarit de Messages', (tester) async {
     final height = await rowHeight(tester);
 
-    // Messages fait ~76 pt avec deux lignes d'aperçu. On accepte l'intervalle
+    // Messages et WhatsApp font ~76 pt par discussion. On accepte l'intervalle
     // 74–80 : la hauteur dépend de la police résolue, qui n'est pas la même sur
     // la machine de test que sur un iPhone.
     expect(

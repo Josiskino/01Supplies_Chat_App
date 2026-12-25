@@ -26,5 +26,21 @@ class FlavorConfig {
     Flavor.production => '01 Chat',
   };
 
+  /// `--dart-define=WATTISEND_READ_ENABLED=true|false`, vide si non précisé.
+  static const _whatsapp = String.fromEnvironment('WATTISEND_READ_ENABLED');
+
+  /// L'onglet WhatsApp. Il n'apparaît que pour les comptes invités dans
+  /// Wattisend ; la compilation peut le fermer pour tout le monde.
+  static bool get whatsappEnabled => switch (flavor) {
+    Flavor.staging => false,
+    _ => _whatsapp != 'false',
+  };
+
+  /// API Wattisend qui porte les conversations WhatsApp de ce flavor.
+  static String get wattisendOrigin => switch (flavor) {
+    Flavor.production => 'https://api.wattisend.com',
+    _ => 'https://api-dev.wattisend.com',
+  };
+
   static bool get isProduction => flavor == Flavor.production;
 }

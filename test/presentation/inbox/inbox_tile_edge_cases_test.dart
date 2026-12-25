@@ -102,7 +102,7 @@ void main() {
       id: 'a',
       name: _longName,
       preview:
-          'Un aperçu bien plus long qui occupe les deux lignes réservées '
+          'Un aperçu bien plus long qui dépasse largement la seule ligne '
           'et déborde même au-delà de ce qui est affichable dans la ligne',
       timeLabel: '09:00',
       ticketState: InboxTicketState.assigned,

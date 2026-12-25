@@ -2102,6 +2102,30 @@ abstract class AppLocalizations {
   /// **'Message supprimé'**
   String get chatMessageDeleted;
 
+  /// No description provided for @chatMessageEdited.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifié'**
+  String get chatMessageEdited;
+
+  /// No description provided for @callTraceVoice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appel vocal'**
+  String get callTraceVoice;
+
+  /// No description provided for @callTraceMissed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appel vocal manqué'**
+  String get callTraceMissed;
+
+  /// No description provided for @callTraceCallBack.
+  ///
+  /// In fr, this message translates to:
+  /// **'Touchez pour rappeler'**
+  String get callTraceCallBack;
+
   /// No description provided for @chatAttachDocument.
   ///
   /// In fr, this message translates to:
@@ -2828,11 +2852,23 @@ abstract class AppLocalizations {
   /// **'Aucun destinataire trouvé'**
   String get chatForwardEmpty;
 
-  /// No description provided for @chatForwardConfirmed.
+  /// No description provided for @chatForwardStarted.
   ///
   /// In fr, this message translates to:
-  /// **'Messages transférés'**
-  String get chatForwardConfirmed;
+  /// **'{count, plural, one{Transfert en cours…} other{Transfert en cours vers {count} destinataires…}}'**
+  String chatForwardStarted(int count);
+
+  /// No description provided for @chatForwardIncomplete.
+  ///
+  /// In fr, this message translates to:
+  /// **'Des messages transférés ne sont pas partis. Ouvrez la conversation pour réessayer.'**
+  String get chatForwardIncomplete;
+
+  /// No description provided for @chatForwardLost.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le transfert n’a pas pu se faire. Vérifiez la connexion, puis transférez à nouveau.'**
+  String get chatForwardLost;
 
   /// No description provided for @chatForwardFailed.
   ///

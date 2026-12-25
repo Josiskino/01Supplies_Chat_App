@@ -8,11 +8,13 @@ import '../../../config/router/app_router.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/constants/app_ui_route.dart';
 import '../../../core/providers/messaging/inbox_tools_provider.dart';
+import '../../../core/providers/messaging/message_forwarder.dart';
 import '../../../core/providers/messaging/support_provider.dart';
 import '../../../core/providers/realtime/push_provider.dart';
 import '../../../core/providers/realtime/realtime_provider.dart';
 import '../../../core/services/message_events_service.dart';
 import '../../../core/utils/app_logger.dart';
+import '../../../core/utils/localization_helper.dart';
 import 'push_navigation.dart';
 
 /// Provides message banners for both Material and Cupertino application roots.
@@ -55,6 +57,27 @@ class _IncomingMessageListenerState
       final message = next.value;
       if (message == null || !mounted) return;
       unawaited(_showUnlessMuted(message));
+    });
+
+    // A forward goes on in the background: say so when it did not leave,
+    // unless its conversation is on screen, where the bubble tells it.
+    ref.listen<AsyncValue<ForwardFailure>>(forwardFailureProvider, (_, next) {
+      final failure = next.value;
+      if (failure == null || !mounted) return;
+      final request = failure.request;
+      if (failure.shown &&
+          ref.read(visibleConversationProvider) == request.destination) {
+        return;
+      }
+      _show(
+        IncomingMessage(
+          conversationId: request.destination,
+          author: request.name,
+          preview: failure.shown
+              ? LocalizationHelper.of(context).chatForwardIncomplete
+              : LocalizationHelper.of(context).chatForwardLost,
+        ),
+      );
     });
 
     // Tapping a system notification opens its conversation.
@@ -129,8 +152,10 @@ class _IncomingMessageListenerState
     final allowed = await ref
         .read(inboxToolsProvider.notifier)
         .allowsBanner(message.conversationId);
-    if (!mounted || !allowed) return;
+    if (mounted && allowed) _show(message);
+  }
 
+  void _show(IncomingMessage message) {
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
 

@@ -31,7 +31,30 @@ class ConversationListEntry {
     this.orderNumber,
     this.isGeneralSupport = false,
     this.isDirectCustomerSupport = false,
+    this.phone,
   });
+
+  /// Marks the conversations that live in WhatsApp, in every place where a
+  /// thread is named by its identifier.
+  static const whatsAppPrefix = 'wa:';
+
+  bool get isWhatsApp => conversationId.startsWith(whatsAppPrefix);
+
+  /// Number of a WhatsApp customer.
+  final String? phone;
+
+  /// Whether a search for [needle], in lower case, finds this conversation.
+  /// A number is found however it is spaced.
+  bool matches(String needle) =>
+      [
+        title,
+        preview,
+        peerRoleLabel ?? '',
+        orderNumber ?? '',
+      ].join(' ').toLowerCase().contains(needle) ||
+      (phone != null &&
+          RegExp(r'^[+0-9 ]*[0-9][+0-9 ]*$').hasMatch(needle) &&
+          phone!.contains(needle.replaceAll(RegExp('[^0-9]'), '')));
 
   final String conversationId;
   final String title;
@@ -88,7 +111,7 @@ class ConversationListEntry {
       preview: formatPreview(ticket.preview, me: me, sender: lastSender),
       date: ticket.displayDate,
       avatarUrl: ticket.author?.avatarUrl,
-      peerRole: ticket.author?.role,
+      peerRole: ticket.author?.contactRole,
       peerId: ticket.author?.id,
       unreadCount: ticket.displayUnreadCount,
       ticketId: ticket.id,
@@ -130,7 +153,7 @@ class ConversationListEntry {
       ),
       date: conversation.sortDate,
       avatarUrl: other?.avatarUrl,
-      peerRole: other?.role,
+      peerRole: other?.contactRole,
       peerId: other?.id,
       unreadCount: conversation.unreadCount,
     );
@@ -157,7 +180,7 @@ class ConversationListEntry {
       final name = sender.displayName.trim();
       if (name.isNotEmpty) return name;
     }
-    final role = others.map((p) => p.role).nonNulls.firstOrNull;
+    final role = others.map((p) => p.contactRole).nonNulls.firstOrNull;
     final roleLabel = switch (role) {
       UserRole.client => 'Client',
       UserRole.delivery => 'Livreur',

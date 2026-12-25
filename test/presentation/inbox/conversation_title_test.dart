@@ -278,7 +278,7 @@ void main() {
           id: 'a',
           name: 'A',
           preview:
-              'Un aperçu bien plus long qui occupe les deux lignes réservées '
+              'Un aperçu bien plus long qui dépasse largement la seule ligne '
               'à la ligne et déborde même au-delà de ce qui est affichable',
           timeLabel: '09:00',
           unreadCount: 12,

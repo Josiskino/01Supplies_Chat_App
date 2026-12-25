@@ -27,8 +27,6 @@ TextEditingValue insertDraft(
   );
 }
 
-typedef DraftTool = ({String text, bool wrap});
-
 List<({String command, String body})> _replies(AppLocalizations l10n) => [
   (command: l10n.composeToolsHelloKey, body: l10n.composeToolsHello),
   (command: l10n.composeToolsOrderKey, body: l10n.composeToolsOrder),
@@ -103,111 +101,6 @@ class ComposerSuggestions extends StatelessWidget {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class ComposerToolsSheet extends StatelessWidget {
-  const ComposerToolsSheet({super.key});
-
-  static const _emoji = [
-    '😀',
-    '😊',
-    '😂',
-    '😍',
-    '🥳',
-    '😅',
-    '😔',
-    '😢',
-    '😮',
-    '🤔',
-    '🙌',
-    '👋',
-    '👍',
-    '👎',
-    '👌',
-    '🤝',
-    '🙏',
-    '💪',
-    '❤️',
-    '🎉',
-    '✅',
-    '❌',
-    '⚠️',
-    '⏳',
-    '📦',
-    '🚚',
-    '🛵',
-    '📍',
-    '📞',
-    '💳',
-    '🧾',
-    '🛒',
-    '✍️',
-    '💡',
-    '🔔',
-    '💬',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = LocalizationHelper.of(context);
-    final theme = Theme.of(context);
-    void choose(String text, {bool wrap = false}) {
-      Navigator.of(context).pop<DraftTool>((text: text, wrap: wrap));
-    }
-
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final (marker, icon, label) in [
-                  ('*', Icons.format_bold, l10n.composeToolsBold),
-                  ('_', Icons.format_italic, l10n.composeToolsItalic),
-                  ('~', Icons.strikethrough_s, l10n.composeToolsStrike),
-                ])
-                  IconButton(
-                    tooltip: label,
-                    onPressed: () => choose(marker, wrap: true),
-                    icon: Icon(icon),
-                  ),
-                TextButton.icon(
-                  onPressed: () => choose('/'),
-                  label: Text(l10n.composeToolsQuick),
-                  icon: const Icon(Icons.bolt_outlined, size: 19),
-                ),
-              ],
-            ),
-            Divider(color: theme.dividerColor.withValues(alpha: 0.15)),
-            Wrap(
-              alignment: WrapAlignment.center,
-              children: [
-                for (final emoji in _emoji)
-                  InkWell(
-                    onTap: () => choose(emoji),
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox.square(
-                      dimension: 48,
-                      child: Center(
-                        child: Text(
-                          emoji,
-                          style: const TextStyle(fontSize: 24),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

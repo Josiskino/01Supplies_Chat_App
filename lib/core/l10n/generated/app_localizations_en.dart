@@ -1111,6 +1111,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatMessageDeleted => 'Message deleted';
 
   @override
+  String get chatMessageEdited => 'Edited';
+
+  @override
+  String get callTraceVoice => 'Voice call';
+
+  @override
+  String get callTraceMissed => 'Missed voice call';
+
+  @override
+  String get callTraceCallBack => 'Tap to call back';
+
+  @override
   String get chatAttachDocument => 'Document';
 
   @override
@@ -1521,7 +1533,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatForwardEmpty => 'No recipients found';
 
   @override
-  String get chatForwardConfirmed => 'Messages forwarded';
+  String chatForwardStarted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Forwarding to $count recipients…',
+      one: 'Forwarding…',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatForwardIncomplete =>
+      'Some forwarded messages were not sent. Open the conversation to try again.';
+
+  @override
+  String get chatForwardLost =>
+      'The messages could not be forwarded. Check your connection, then forward them again.';
 
   @override
   String get chatForwardFailed =>

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,13 +15,14 @@ import '../../../core/providers/messaging/thread_marks_provider.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../desktop/widgets/presence_avatar.dart';
+import '../../shared/thread_history.dart';
 import '../../widgets/profile_photo/tappable_avatar.dart';
 import '../call/widgets/support_callback_button.dart';
 import '../search/search_screen.dart';
 import 'thread_media.dart';
 import 'widgets/chat_phone_actions.dart';
-import 'widgets/private_note_sheet.dart';
 import 'widgets/support_ticket_sheet.dart';
+import 'widgets/thread_header_actions.dart';
 import 'widgets/thread_reminder.dart';
 
 class ContactInfoArgs {
@@ -103,14 +106,6 @@ class ContactInfoScreen extends ConsumerWidget {
     return orders;
   }
 
-  Future<void> _openMedia(BuildContext context) async {
-    final id = await context.push<String>(
-      AppUiRoute.threadMedia,
-      extra: ThreadMediaArgs(conversationId: _id),
-    );
-    if (id != null && context.mounted) context.pop(ContactInfoJump(id));
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = LocalizationHelper.of(context);
@@ -119,16 +114,8 @@ class ContactInfoScreen extends ConsumerWidget {
     final dark = theme.brightness == Brightness.dark;
     final muted = colors.onSurface.withValues(alpha: .55);
     final e = args.entry;
-    final owner = ref.watch(currentUserIdProvider);
     final phones = _phones(ref);
     final orders = _orders(ref);
-    final stars = ref.watch(threadMarksProvider(_id)).stars.length;
-    final isMuted = ref.watch(inboxToolsProvider).muted.contains(_id);
-    final state = ref.watch(threadProvider(_id)).value;
-    final media = collectThreadMedia(
-      state is ThreadMessages ? state.messages : const [],
-    );
-    final visuals = media.where((m) => m.isVisual).take(8).toList();
     final canCall = supportCallbackAvailable(
       ref,
       eligible:
@@ -149,7 +136,7 @@ class ContactInfoScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
         children: [
-          _Card(
+          ContactCard(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
               child: Column(
@@ -213,7 +200,7 @@ class ContactInfoScreen extends ConsumerWidget {
                     children: [
                       if (canCall) ...[
                         Expanded(
-                          child: _ActionButton(
+                          child: ContactActionButton(
                             icon: Iconsax.call,
                             label: l.contactCall,
                             onTap: () =>
@@ -223,7 +210,7 @@ class ContactInfoScreen extends ConsumerWidget {
                         const SizedBox(width: 10),
                       ],
                       Expanded(
-                        child: _ActionButton(
+                        child: ContactActionButton(
                           icon: Iconsax.search_normal_1,
                           label: l.threadToolsSearch,
                           onTap: () => context.pop(const ContactInfoSearch()),
@@ -236,137 +223,26 @@ class ContactInfoScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          _Card(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                InkWell(
-                  onTap: () => _openMedia(context),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            l.threadToolsMedia,
-                            style: theme.textTheme.bodyLarge?.copyWith(
-                              fontWeight: FontWeight.w500,
-                              color: colors.onSurface,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${media.length}',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: muted,
-                          ),
-                        ),
-                        Icon(Icons.chevron_right_rounded, color: muted),
-                      ],
-                    ),
-                  ),
-                ),
-                if (visuals.isNotEmpty)
-                  SizedBox(
-                    height: 92,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                      itemCount: visuals.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 6),
-                      itemBuilder: (context, index) {
-                        final item = visuals[index];
-                        return ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: SizedBox.square(
-                            dimension: 78,
-                            child: ThreadMediaTile(
-                              item: item,
-                              onTap: () => item.kind == ThreadMediaKind.photo
-                                  ? openThreadPhoto(context, media, item)
-                                  : context.pop(
-                                      ContactInfoJump(item.message.id),
-                                    ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          ThreadMediaCard(threadId: _id),
           const SizedBox(height: 12),
-          _Card(
-            child: Column(
-              children: [
-                _Row(
-                  icon: Iconsax.star,
-                  label: l.threadToolsFavorites,
-                  trailing: Text(
-                    stars == 0 ? '' : '$stars',
-                    style: theme.textTheme.bodyMedium?.copyWith(color: muted),
-                  ),
-                  onTap: () =>
-                      context.pop(const ContactInfoSearch(MessageFilter.stars)),
-                ),
-                if (owner != null) ...[
-                  divider(),
-                  _Row(
-                    icon: Iconsax.notification_bing,
-                    label: l.threadToolsMute,
-                    trailing: ui.controls.switchToggle(
-                      value: isMuted,
-                      onChanged: (value) => _setMuted(context, ref, value),
-                    ),
-                    onTap: () => _setMuted(context, ref, !isMuted),
-                  ),
-                  divider(),
-                  _Row(
-                    icon: Iconsax.lock_1,
-                    label: l.threadToolsNote,
-                    onTap: () => showModalBottomSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      useSafeArea: true,
-                      showDragHandle: true,
-                      builder: (_) =>
-                          PrivateNoteSheet(owner: owner, thread: _id),
-                    ),
-                  ),
-                  if (args.allowReminders) ...[
-                    divider(),
-                    _Row(
-                      icon: Iconsax.alarm,
-                      label: l.threadToolsReminder,
-                      onTap: () => showThreadReminder(
-                        context,
-                        owner: owner,
-                        conversationId: _id,
-                      ),
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
+          ThreadToolsCard(threadId: _id, allowReminders: args.allowReminders),
           if (e != null &&
               ((e.assigneeName?.isNotEmpty ?? false) ||
                   e.ticketId != null ||
                   orders.isNotEmpty)) ...[
             const SizedBox(height: 12),
-            _Card(
+            ContactCard(
               child: Column(
                 children: [
                   if (e.assigneeName case final agent? when agent.isNotEmpty)
-                    _Row(
+                    ContactRow(
                       icon: Iconsax.user_tick,
                       label: l.threadToolsAgent,
                       subtitle: agent,
                     ),
                   if (e.ticketId != null) ...[
                     if (e.assigneeName?.isNotEmpty ?? false) divider(),
-                    _Row(
+                    ContactRow(
                       icon: Iconsax.task_square,
                       label: l.threadToolsTicket,
                       onTap: () => showSupportTicketSheet(context, e),
@@ -374,7 +250,7 @@ class ContactInfoScreen extends ConsumerWidget {
                   ],
                   for (final order in orders.entries) ...[
                     divider(),
-                    _Row(
+                    ContactRow(
                       icon: Iconsax.box,
                       label: order.key,
                       subtitle: l.threadToolsOrders,
@@ -389,27 +265,177 @@ class ContactInfoScreen extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Future<void> _setMuted(
-    BuildContext context,
-    WidgetRef ref,
-    bool value,
-  ) async {
-    final ok = await ref.read(inboxToolsProvider.notifier).setMuted([
-      _id,
-    ], value);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(LocalizationHelper.of(context).threadToolsSaveFailed),
-        ),
-      );
+/// What the thread has shared: the latest pictures and the way to the rest.
+class ThreadMediaCard extends ConsumerWidget {
+  const ThreadMediaCard({super.key, required this.threadId});
+
+  final String threadId;
+
+  Future<void> _open(BuildContext context) async {
+    final id = await context.push<String>(
+      AppUiRoute.threadMedia,
+      extra: ThreadMediaArgs(conversationId: threadId),
+    );
+    if (id != null && context.mounted) {
+      Navigator.of(context).pop(ContactInfoJump(id));
     }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted = colors.onSurface.withValues(alpha: .55);
+    final media = collectThreadMedia(
+      ref.watch(threadHistoryProvider(threadId)) ?? const [],
+    );
+    final visuals = media.where((m) => m.isVisual).take(8).toList();
+    return ContactCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: () => _open(context),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      LocalizationHelper.of(context).threadToolsMedia,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${media.length}',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: muted),
+                  ),
+                  Icon(Icons.chevron_right_rounded, color: muted),
+                ],
+              ),
+            ),
+          ),
+          if (visuals.isNotEmpty)
+            SizedBox(
+              height: 92,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                itemCount: visuals.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (context, index) {
+                  final item = visuals[index];
+                  return ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox.square(
+                      dimension: 78,
+                      child: ThreadMediaTile(
+                        item: item,
+                        onTap: () => item.kind == ThreadMediaKind.photo
+                            ? openThreadPhoto(context, media, item)
+                            : Navigator.of(
+                                context,
+                              ).pop(ContactInfoJump(item.message.id)),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
   }
 }
 
-class _Card extends StatelessWidget {
-  const _Card({required this.child});
+/// The agent's own tools on a thread: favourites, mute, note, reminder.
+class ThreadToolsCard extends ConsumerWidget {
+  const ThreadToolsCard({
+    super.key,
+    required this.threadId,
+    required this.allowReminders,
+  });
+
+  final String threadId;
+
+  /// Local reminders exist on phones only.
+  final bool allowReminders;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = LocalizationHelper.of(context);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final owner = ref.watch(currentUserIdProvider);
+    final stars = ref.watch(threadMarksProvider(threadId)).stars.length;
+    final isMuted = ref.watch(inboxToolsProvider).muted.contains(threadId);
+    void mute(bool value) =>
+        unawaited(setThreadMuted(context, ref, threadId, value));
+    Widget divider() => Divider(
+      height: 1,
+      indent: 60,
+      color: colors.onSurface.withValues(alpha: .08),
+    );
+    return ContactCard(
+      child: Column(
+        children: [
+          ContactRow(
+            icon: Iconsax.star,
+            label: l.threadToolsFavorites,
+            trailing: Text(
+              stars == 0 ? '' : '$stars',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: colors.onSurface.withValues(alpha: .55),
+              ),
+            ),
+            onTap: () => Navigator.of(
+              context,
+            ).pop(const ContactInfoSearch(MessageFilter.stars)),
+          ),
+          if (owner != null) ...[
+            divider(),
+            ContactRow(
+              icon: Iconsax.notification_bing,
+              label: l.threadToolsMute,
+              trailing: ref
+                  .watch(platformUiProvider)
+                  .controls
+                  .switchToggle(value: isMuted, onChanged: mute),
+              onTap: () => mute(!isMuted),
+            ),
+            divider(),
+            ContactRow(
+              icon: Iconsax.lock_1,
+              label: l.threadToolsNote,
+              onTap: () => showPrivateNote(context, owner, threadId),
+            ),
+            if (allowReminders) ...[
+              divider(),
+              ContactRow(
+                icon: Iconsax.alarm,
+                label: l.threadToolsReminder,
+                onTap: () => showThreadReminder(
+                  context,
+                  owner: owner,
+                  conversationId: threadId,
+                ),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A block of the contact screens.
+class ContactCard extends StatelessWidget {
+  const ContactCard({super.key, required this.child});
 
   final Widget child;
 
@@ -426,8 +452,9 @@ class _Card extends StatelessWidget {
 }
 
 /// A large, quiet action under the name, as Call or Search.
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({
+class ContactActionButton extends StatelessWidget {
+  const ContactActionButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -479,8 +506,10 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({
+/// One line of a [ContactCard].
+class ContactRow extends StatelessWidget {
+  const ContactRow({
+    super.key,
     required this.icon,
     required this.label,
     this.subtitle,

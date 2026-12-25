@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:supplies_chat_app/presentation/widgets/photo/image_source.dart';
@@ -241,6 +244,14 @@ void main() {
 
   group('imageProviderFor', () {
     test('reconnaît les trois origines d’une pièce jointe', () {
+      // Le cache d'images cherche son dossier en arrière-plan : sans réponse,
+      // plutôt qu'une erreur qui tombe parfois avant la fin du test.
+      TestWidgetsFlutterBinding.ensureInitialized();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/path_provider'),
+            (_) => Completer<Object?>().future,
+          );
       // L'asset est le cas qui manquait : la visionneuse le confiait à `File`,
       // qui ne trouve évidemment rien à ce chemin relatif.
       expect(
