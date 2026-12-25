@@ -253,9 +253,12 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: DesignTokens.spaceS,
-            vertical: DesignTokens.spaceXs,
+          // The send button sits where the composer has its own, at the edge.
+          padding: const EdgeInsets.fromLTRB(
+            DesignTokens.spaceS,
+            DesignTokens.spaceXs,
+            DesignTokens.spaceXs,
+            DesignTokens.spaceXs,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -312,8 +315,10 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                   else ...[
                     if (!paused) const _PulsingDot(),
                     const SizedBox(width: DesignTokens.spaceXs),
-                    Flexible(
-                      flex: 2,
+                    // Not a flexible child: the width it left unused went after
+                    // the send button and pushed it away from the edge.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 56),
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
@@ -330,7 +335,6 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                     ),
                     const SizedBox(width: DesignTokens.spaceS),
                     Expanded(
-                      flex: 3,
                       child: ClipRect(
                         child: CustomPaint(
                           size: const Size(double.infinity, 24),
@@ -364,17 +368,27 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                         icon: const Icon(CupertinoIcons.play_circle),
                       ),
                   ],
-                  if (!_holding)
-                    IconButton.filled(
+                  if (!_holding) ...[
+                    // Apart from the play button: listening and sending must
+                    // not be mistaken for each other.
+                    const SizedBox(width: DesignTokens.spaceL),
+                    IconButton(
                       key: const ValueKey('voice-send'),
                       tooltip: strings.voiceToolsSend,
                       onPressed: enabled ? () => _finish(review: false) : null,
+                      style: IconButton.styleFrom(
+                        backgroundColor: colors.primary,
+                        disabledBackgroundColor: colors.primary.withValues(
+                          alpha: 0.4,
+                        ),
+                      ),
                       icon: const Icon(
                         CupertinoIcons.arrow_up,
                         size: DesignTokens.iconS,
+                        color: Colors.white,
                       ),
-                    )
-                  else
+                    ),
+                  ] else
                     const Padding(
                       padding: EdgeInsets.all(DesignTokens.spaceM),
                       child: Icon(

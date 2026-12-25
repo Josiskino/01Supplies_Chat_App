@@ -12,8 +12,13 @@ bool isConversationPeerPresent({
 }
 
 class ConversationOnlineStatus extends StatelessWidget {
-  const ConversationOnlineStatus({super.key, required this.online});
+  const ConversationOnlineStatus({
+    super.key,
+    required this.online,
+    this.label = 'En ligne',
+  });
   final bool online;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -32,7 +37,7 @@ class ConversationOnlineStatus extends StatelessWidget {
         ),
         const SizedBox(width: 5),
         Text(
-          'En ligne',
+          label,
           style: Theme.of(
             context,
           ).textTheme.bodySmall?.copyWith(color: const Color(0xFF209B55)),

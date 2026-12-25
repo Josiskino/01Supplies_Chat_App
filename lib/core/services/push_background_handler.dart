@@ -78,7 +78,7 @@ Future<bool> displayBackgroundPush(
   await notifications.show(safe);
   // A read can race native display in the background isolate.
   if (await isReadPushMessage(account, messageId)) {
-    await notifications.cancelMessages([messageId!]);
+    await notifications.cancelMessages([pushNotificationKey(safe)]);
     return false;
   }
   return true;

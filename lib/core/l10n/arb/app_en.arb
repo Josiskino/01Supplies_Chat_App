@@ -428,6 +428,10 @@
   "chatAttachPhotoLibrary": "Photo library",
   "chatAttachCamera": "Take a photo",
   "chatMessageDeleted": "Message deleted",
+  "chatMessageEdited": "Edited",
+  "callTraceVoice": "Voice call",
+  "callTraceMissed": "Missed voice call",
+  "callTraceCallBack": "Tap to call back",
   "chatAttachDocument": "Document",
   "chatAttachVideo": "Video",
   "chatVideoOpenAction": "Play video",
@@ -577,7 +581,9 @@
   "chatForwardTitle": "Forward to…",
   "chatForwardSearch": "Name, phone or order",
   "chatForwardEmpty": "No recipients found",
-  "chatForwardConfirmed": "Messages forwarded",
+  "chatForwardStarted": "{count, plural, one{Forwarding…} other{Forwarding to {count} recipients…}}",
+  "chatForwardIncomplete": "Some forwarded messages were not sent. Open the conversation to try again.",
+  "chatForwardLost": "The messages could not be forwarded. Check your connection, then forward them again.",
   "chatForwardFailed": "Forwarding stopped. Retry to send the remaining messages.",
   "chatPhotoPreview": "Photo preview",
   "chatPhotoEdit": "Edit photo",
@@ -607,6 +613,13 @@
   "chatPhotoYellow": "Yellow",
   "chatPhotoGreen": "Green",
   "chatPhotoBlue": "Blue",
+  "@chatForwardStarted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@chatForwardToMany": {
     "placeholders": {
       "count": {

@@ -33,6 +33,25 @@ class UserEntity {
   /// client and a vendor; [role] keeps only the primary one.
   final List<UserRole> roles;
 
+  /// Role shown to the team when this person writes to it.
+  ///
+  /// A client who becomes a driver keeps `client` as first role: the backend
+  /// appends `delivery` when the driver account is activated. The team must
+  /// see a driver. Display only: access rights stay on [role].
+  UserRole? get contactRole {
+    final isTeam = roles.any(
+      (r) =>
+          r == UserRole.admin ||
+          r == UserRole.support ||
+          r == UserRole.superAdmin,
+    );
+    return role == UserRole.client &&
+            roles.contains(UserRole.delivery) &&
+            !isTeam
+        ? UserRole.delivery
+        : role;
+  }
+
   /// Nom d'affichage, avec repli sur l'adresse e-mail.
   ///
   /// Un compte de service peut n'avoir ni prénom ni nom ; afficher une chaîne

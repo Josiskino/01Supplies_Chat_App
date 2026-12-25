@@ -6,6 +6,7 @@ import '../../../core/utils/localization_helper.dart';
 import '../../../domain/entity/auth/user_role.dart';
 import '../../desktop/widgets/presence_avatar.dart';
 import '../../shared/models/conversation_view_data.dart';
+import 'wattisend_mark.dart';
 
 /// Avatar of a conversation row, with a role indicator on its edge.
 ///
@@ -24,8 +25,11 @@ class InboxAvatar extends StatelessWidget {
     required this.ringColor,
     this.avatarUrl,
     this.role,
+    this.whatsapp = false,
   });
 
+  /// The contact comes from WhatsApp, through Wattisend.
+  final bool whatsapp;
   final String name;
   final String? avatarUrl;
   final UserRole? role;
@@ -68,7 +72,9 @@ class InboxAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final color = colorFor(role, isDark: isDark);
+    final color = whatsapp
+        ? WattisendMark.brand
+        : colorFor(role, isDark: isDark);
     final icon = iconFor(role);
     final avatar = PresenceAvatar(
       name: name,
@@ -76,11 +82,11 @@ class InboxAvatar extends StatelessWidget {
       presence: PresenceStatus.offline,
       size: size,
     );
-    if (color == null || icon == null) return avatar;
+    if (color == null || (icon == null && !whatsapp)) return avatar;
 
     const ring = 2.0;
     return Semantics(
-      label: labelFor(context, role),
+      label: whatsapp ? "WhatsApp" : labelFor(context, role),
       child: SizedBox(
         width: size,
         height: size,
@@ -100,11 +106,13 @@ class InboxAvatar extends StatelessWidget {
                   border: Border.all(color: ringColor, width: ring),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
-                  icon,
-                  size: badgeSize * 0.62,
-                  color: isDark ? const Color(0xFF14121F) : Colors.white,
-                ),
+                child: whatsapp
+                    ? WattisendMark(width: badgeSize * 0.7, color: Colors.white)
+                    : Icon(
+                        icon,
+                        size: badgeSize * 0.62,
+                        color: isDark ? const Color(0xFF14121F) : Colors.white,
+                      ),
               ),
             ),
           ],

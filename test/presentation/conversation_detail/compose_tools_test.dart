@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supplies_chat_app/core/providers/media/media_provider.dart';
 import 'package:supplies_chat_app/core/services/document_file_service.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
@@ -89,6 +90,8 @@ void main() {
   });
 
   Future<void> pump(WidgetTester tester, List<String> sent) async {
+    // The emojis used last are read from there.
+    SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(360, 660);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -169,12 +172,18 @@ void main() {
     await tester.tap(find.byTooltip('Gras'));
     await tester.pumpAndSettle();
     expect(draft.text, '*Avant* après');
+    // Back to the keyboard, to go on writing.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Gras'), findsNothing);
     draft.selection = const TextSelection.collapsed(offset: 7);
     await tester.tap(find.byTooltip('Émojis et mise en forme'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('👍'));
+    await tester.tap(find.text('😀'));
     await tester.pumpAndSettle();
-    expect(draft.text, '*Avant*👍 après');
+    expect(draft.text, '*Avant*😀 après');
+    // Several in a row: the panel stays.
+    expect(find.byTooltip('Clavier'), findsOneWidget);
   });
 
   testWidgets(

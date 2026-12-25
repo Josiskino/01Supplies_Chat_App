@@ -21,6 +21,8 @@ class MessageModel {
     this.attachmentDetails = const [],
     this.reactions = const [],
     this.isDeleted = false,
+    this.editedAt,
+    this.deletedAt,
   });
 
   final String id;
@@ -39,10 +41,23 @@ class MessageModel {
   final List<MessageAttachmentEntity> attachmentDetails;
   final List<Map<String, dynamic>> reactions;
   final bool isDeleted;
+  final DateTime? editedAt;
+  final DateTime? deletedAt;
 
   factory MessageModel.fromJson(Map<String, dynamic> json) {
     final metadata = json['metadata'];
-    final deletedFor = metadata is Map ? metadata['deletedFor'] : null;
+    final details = metadata is Map ? metadata : const <Object?, Object?>{};
+    final deletedFor = details['deletedFor'];
+    final deleted =
+        json['isDeleted'] == true ||
+        (deletedFor is List && deletedFor.isNotEmpty);
+    // The first of these the server knows. A deletion is not dated yet: the
+    // last change of the message is the closest to it.
+    DateTime? moment(List<Object?> values) => values
+        .map((value) => DateTime.tryParse(value?.toString() ?? ''))
+        .nonNulls
+        .firstOrNull
+        ?.toLocal();
     final rawSender = (json['sender'] as Map?)?.cast<String, dynamic>();
     return MessageModel(
       id: (json['id'] ?? json['_id'] ?? json['messageId'] ?? '').toString(),
@@ -71,9 +86,19 @@ class MessageModel {
       attachments: _parseAttachments(json),
       attachmentMediaIds: _parseAttachmentMediaIds(json),
       attachmentDetails: parseAttachmentDetails(json),
-      isDeleted:
-          json['isDeleted'] == true ||
-          (deletedFor is List && deletedFor.isNotEmpty),
+      isDeleted: deleted,
+      editedAt:
+          !deleted && (details['isEdited'] == true || json['editedAt'] != null)
+          ? moment([
+              json['editedAt'],
+              details['editedAt'],
+              json['updatedAt'],
+              json['createdAt'],
+            ])
+          : null,
+      deletedAt: deleted
+          ? moment([json['deletedAt'], details['deletedAt'], json['updatedAt']])
+          : null,
       reactions:
           (json['reactions'] as List?)
               ?.whereType<Map>()
@@ -91,6 +116,10 @@ class MessageModel {
       'senderId': message.senderId,
       'content': message.content,
       if (message.isDeleted) 'isDeleted': true,
+      if (message.deletedAt case final at?)
+        'deletedAt': at.toUtc().toIso8601String(),
+      if (message.editedAt case final at?)
+        'editedAt': at.toUtc().toIso8601String(),
       'type': message.type.wireName,
       'status': message.delivery.wireName,
       if (message.receipts.isNotEmpty)
@@ -109,7 +138,11 @@ class MessageModel {
           'email': sender.email,
           'firstName': sender.firstName,
           'lastName': sender.lastName,
-          'role': sender.role?.wireName,
+          // Every role, primary first: a driver who was a client must still
+          // read as a driver from the local cache.
+          'role': sender.role == null || sender.roles.isEmpty
+              ? sender.role?.wireName
+              : [for (final role in sender.roles) role.wireName],
           'avatar': sender.avatarUrl,
         },
       'replyTo': message.replyToId,
@@ -294,6 +327,8 @@ class MessageModel {
       attachmentDetails: attachmentDetails,
       // Une seule réaction est affichée par la bulle : la première posée.
       reaction: reactions.isEmpty ? null : reactions.first['emoji']?.toString(),
+      editedAt: editedAt,
+      deletedAt: deletedAt,
     );
     return isDeleted ? message.asDeleted() : message;
   }

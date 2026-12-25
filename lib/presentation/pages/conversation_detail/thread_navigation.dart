@@ -1,54 +1,76 @@
-part of 'conversation_detail_screen.dart';
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/constants/app_ui_route.dart';
+import '../../../core/utils/localization_helper.dart';
+import '../search/search_screen.dart';
+import 'widgets/thread_bars.dart';
+
+/// A message as navigation needs it.
+typedef ThreadItem = ({String id, bool incoming});
 
 /// Navigation is based on message IDs, not pixel offsets or the sender's name.
 /// The list is reversed: offset zero is the newest end.
-mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
-  final _scroll = ScrollController();
-  final Map<String, GlobalKey> _messageKeys = {};
-  String? _highlighted;
+///
+/// Shared by the 01 Chat threads and the WhatsApp ones: opening at the first
+/// unread message, jumping to a message, search results, older pages and the
+/// way back to the newest message.
+mixin ThreadNavigation<W extends ConsumerStatefulWidget> on ConsumerState<W> {
+  /// The conversation on screen.
+  String get threadId;
+
+  /// The message to open at, when the thread was opened for it.
+  String? get openingMessageId;
+
+  /// The messages loaded, from the oldest.
+  List<ThreadItem> get threadItems;
+
+  bool get hasOlder;
+
+  /// Older messages are already on their way.
+  bool get readingOlder;
+  Future<void> readOlder();
+
+  final threadScroll = ScrollController();
+  final Map<String, GlobalKey> messageKeys = {};
+  String? highlighted;
   String? _firstUnread;
   int _unreadCount = 0;
   int _newCount = 0;
-  bool _initialPositionSet = false;
+  bool initialPositionSet = false;
   bool _away = false;
   bool _loadingOlder = false;
   bool _olderError = false;
-  bool _seeking = false;
+  bool seeking = false;
   int _navigation = 0;
   String? _lastSeenId;
-  SearchSelection? _results;
+  SearchSelection? searchHits;
   Timer? _highlightTimer;
 
-  void _disposeNavigation() {
+  void disposeNavigation() {
     _highlightTimer?.cancel();
-    _scroll.dispose();
+    threadScroll.dispose();
   }
 
-  List<MessageEntity> get _currentMessages {
-    final value = ref.read(threadProvider(widget.conversationId)).value;
-    return value is ThreadMessages ? value.messages : const [];
-  }
+  bool reachedLatest = false;
 
-  bool _reachedLatest = false;
-
-  bool _isIncoming(MessageEntity message, String? owner) =>
-      !message.isMine(owner) &&
-      !message.isDeleted &&
-      message.type != MessageType.system;
-
-  void _trackMessages(List<MessageEntity> source, String? owner, int unread) {
+  void trackMessages(int unread) {
+    final source = threadItems;
     if (source.isEmpty) return;
-    if (!_initialPositionSet) {
-      _initialPositionSet = true;
+    if (!initialPositionSet) {
+      initialPositionSet = true;
       _lastSeenId = source.last.id;
-      final target = widget.initialMessageId;
+      final target = openingMessageId;
       if (unread > 0 || target != null) {
-        _seeking = true;
+        seeking = true;
         final token = ++_navigation;
         final through = source.last.id;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && token == _navigation) {
-            _openAtUnread(owner, unread, through, token, target);
+            _openAtUnread(unread, through, token, target);
           }
         });
       }
@@ -57,24 +79,23 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
     if (_lastSeenId == source.last.id) return;
     final previous = source.lastIndexWhere((m) => m.id == _lastSeenId);
     _lastSeenId = source.last.id;
-    if (previous < 0 || !_away || _seeking) return;
+    if (previous < 0 || !_away || seeking) return;
     final arrivals = source
         .skip(previous + 1)
-        .where((m) => _isIncoming(m, owner))
+        .where((m) => m.incoming)
         .toList();
     if (arrivals.isEmpty) return;
     _keepReadingPosition();
     _newCount += arrivals.length;
-    if (_firstUnread == null || _reachedLatest) {
+    if (_firstUnread == null || reachedLatest) {
       _firstUnread = arrivals.first.id;
       _unreadCount = 0;
-      _reachedLatest = false;
+      reachedLatest = false;
     }
     _unreadCount += arrivals.length;
   }
 
   Future<void> _openAtUnread(
-    String? owner,
     int unread,
     String through,
     int token,
@@ -83,12 +104,12 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
     if (unread > 0) {
       // Ignore arrivals received while older pages were being fetched.
       for (var page = 0; mounted && token == _navigation; page++) {
-        final messages = _currentMessages;
+        final messages = threadItems;
         final end = messages.lastIndexWhere((m) => m.id == through);
         final incoming = messages
             .sublist(0, end + 1)
             .reversed
-            .where((m) => _isIncoming(m, owner))
+            .where((m) => m.incoming)
             .take(unread)
             .toList();
         if (incoming.length < unread &&
@@ -109,22 +130,23 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
     if (!mounted || token != _navigation) return;
     final id = target ?? _firstUnread;
     if (id != null) {
-      await _scrollToMessage(id, highlight: target != null);
+      await scrollToMessage(id, highlight: target != null);
     } else {
-      setState(() => _seeking = false);
+      setState(() => seeking = false);
     }
   }
 
   // A reversed list prepends incoming bubbles at offset zero. Preserve a
   // visible row's actual coordinate, including variable-height files and text.
   void _keepReadingPosition() {
-    if (!_scroll.hasClients || _scroll.position.isScrollingNotifier.value) {
+    if (!threadScroll.hasClients ||
+        threadScroll.position.isScrollingNotifier.value) {
       return;
     }
-    final offset = _scroll.offset;
+    final offset = threadScroll.offset;
     final token = _navigation;
     final height = MediaQuery.sizeOf(context).height;
-    for (final key in _messageKeys.values) {
+    for (final key in messageKeys.values) {
       final box = key.currentContext?.findRenderObject();
       if (box is! RenderBox || !box.attached || !box.hasSize) continue;
       final top = box.localToGlobal(Offset.zero).dy;
@@ -132,17 +154,17 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             token != _navigation ||
-            !_scroll.hasClients ||
-            _scroll.offset != offset ||
-            _scroll.position.isScrollingNotifier.value) {
+            !threadScroll.hasClients ||
+            threadScroll.offset != offset ||
+            threadScroll.position.isScrollingNotifier.value) {
           return;
         }
         final next = key.currentContext?.findRenderObject();
         if (next is! RenderBox || !next.attached || !next.hasSize) return;
         final delta = top - next.localToGlobal(Offset.zero).dy;
         if (delta.isFinite && delta.abs() > 0.5) {
-          _scroll.jumpTo(
-            (offset + delta).clamp(0.0, _scroll.position.maxScrollExtent),
+          threadScroll.jumpTo(
+            (offset + delta).clamp(0.0, threadScroll.position.maxScrollExtent),
           );
         }
       });
@@ -150,21 +172,21 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
     }
   }
 
-  void _onThreadScroll(ScrollNotification n) {
+  void onThreadScroll(ScrollNotification n) {
     if (n.depth != 0 || n.metrics.axis != Axis.vertical) return;
     final away = n.metrics.extentBefore > 80;
     final older =
         n is ScrollUpdateNotification &&
         (n.scrollDelta ?? 0) > 0 &&
         n.metrics.extentAfter < 180;
-    if (n is ScrollStartNotification && n.dragDetails != null && _seeking) {
+    if (n is ScrollStartNotification && n.dragDetails != null && seeking) {
       _navigation++;
-      _seeking = false;
+      seeking = false;
     }
     if (away == _away && !older) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
-      final away = _scroll.position.extentBefore > 80;
+      if (!mounted || !threadScroll.hasClients) return;
+      final away = threadScroll.position.extentBefore > 80;
       if (away != _away) {
         setState(() {
           _away = away;
@@ -172,20 +194,17 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
         });
       }
       if (older &&
-          !_seeking &&
+          !seeking &&
           !_olderError &&
-          _scroll.position.extentAfter < 180) {
+          threadScroll.position.extentAfter < 180) {
         _loadOlder();
       }
     });
   }
 
   Future<bool> _loadOlder() async {
-    final notifier = ref.read(threadProvider(widget.conversationId).notifier);
-    if (!notifier.hasMore || _loadingOlder || notifier.loadingOlder) {
-      return false;
-    }
-    final first = _currentMessages.firstOrNull?.id;
+    if (!hasOlder || _loadingOlder || readingOlder) return false;
+    final first = threadItems.firstOrNull?.id;
     if (first == null) return false;
     setState(() {
       _loadingOlder = true;
@@ -193,10 +212,10 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
     });
     var advanced = false;
     try {
-      await notifier.loadOlder();
+      await readOlder();
       if (!mounted) return false;
-      advanced = _currentMessages.firstOrNull?.id != first;
-      _olderError = !advanced && notifier.hasMore;
+      advanced = threadItems.firstOrNull?.id != first;
+      _olderError = !advanced && hasOlder;
     } catch (_) {
       _olderError = true;
     } finally {
@@ -205,22 +224,22 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
     return advanced;
   }
 
-  Future<void> _scrollToMessage(String id, {bool highlight = true}) async {
+  Future<void> scrollToMessage(String id, {bool highlight = true}) async {
     final token = ++_navigation;
-    _seeking = true;
+    seeking = true;
     final l = LocalizationHelper.of(context);
     bool active() => mounted && token == _navigation;
     try {
       // Keep requests bounded when a quote references a removed message.
       for (
         var page = 0;
-        page < 12 && active() && !_currentMessages.any((m) => m.id == id);
+        page < 12 && active() && !threadItems.any((m) => m.id == id);
         page++
       ) {
         if (!await _loadOlder()) break;
       }
       if (!active()) return;
-      final messages = _currentMessages;
+      final messages = threadItems;
       final target = messages.indexWhere((m) => m.id == id);
       if (target >= 0) {
         // Lay out a distant row lazily. Each jump narrows the visible range
@@ -229,8 +248,8 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
         double? upper;
         for (var attempt = 0; attempt < 30 && active(); attempt++) {
           await WidgetsBinding.instance.endOfFrame;
-          if (!mounted || !active() || !_scroll.hasClients) return;
-          final anchor = _messageKeys[id]?.currentContext;
+          if (!mounted || !active() || !threadScroll.hasClients) return;
+          final anchor = messageKeys[id]?.currentContext;
           if (anchor != null && anchor.mounted) {
             await Scrollable.ensureVisible(
               anchor,
@@ -242,23 +261,23 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
             );
             if (!active()) return;
             setState(() {
-              _away = _scroll.position.extentBefore > 80;
-              if (highlight) _highlighted = id;
+              _away = threadScroll.position.extentBefore > 80;
+              if (highlight) highlighted = id;
             });
             if (highlight) {
               _highlightTimer?.cancel();
               _highlightTimer = Timer(const Duration(milliseconds: 1500), () {
-                if (mounted) setState(() => _highlighted = null);
+                if (mounted) setState(() => highlighted = null);
               });
             }
             return;
           }
-          final pos = _scroll.position;
+          final pos = threadScroll.position;
           final first = messages.indexWhere(
-            (m) => _messageKeys[m.id]?.currentContext != null,
+            (m) => messageKeys[m.id]?.currentContext != null,
           );
           final last = messages.lastIndexWhere(
-            (m) => _messageKeys[m.id]?.currentContext != null,
+            (m) => messageKeys[m.id]?.currentContext != null,
           );
           if (first < 0 || pos.maxScrollExtent <= 0) break;
           if (target < first) {
@@ -271,7 +290,7 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
           final high = upper ?? pos.maxScrollExtent;
           final next = upper == null && target == 0 ? high : (lower + high) / 2;
           if ((next - pos.pixels).abs() < 0.5) break;
-          _scroll.jumpTo(next.clamp(0.0, pos.maxScrollExtent));
+          threadScroll.jumpTo(next.clamp(0.0, pos.maxScrollExtent));
         }
       }
       if (mounted && active()) {
@@ -280,19 +299,16 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
         )?.showSnackBar(SnackBar(content: Text(l.threadToolsMissing)));
       }
     } finally {
-      if (active()) setState(() => _seeking = false);
+      if (active()) setState(() => seeking = false);
     }
   }
 
-  Future<void> _find([MessageFilter filter = MessageFilter.all]) async {
+  Future<void> findInThread([MessageFilter filter = MessageFilter.all]) async {
     FocusScope.of(context).unfocus();
     final selection = await context.push<SearchSelection>(
       Uri(
         path: AppUiRoute.search,
-        queryParameters: {
-          'thread': widget.conversationId,
-          'filter': filter.name,
-        },
+        queryParameters: {'thread': threadId, 'filter': filter.name},
       ).toString(),
     );
     if (selection == null || !mounted) return;
@@ -300,96 +316,31 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
   }
 
   void _selectHit(List<String> ids, int index) {
-    setState(() => _results = (ids: ids, index: index));
-    _scrollToMessage(ids[index]);
+    setState(() => searchHits = (ids: ids, index: index));
+    scrollToMessage(ids[index]);
   }
 
-  Widget _hitBar(SearchSelection results, AppLocalizations l) {
-    final index = results.index;
-    final ids = results.ids;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () => setState(() => _results = null),
-            tooltip: l.cancel,
-            icon: const Icon(Icons.close),
-          ),
-          Expanded(
-            child: Text(
-              '${index + 1} / ${ids.length}',
-              textAlign: TextAlign.center,
-            ),
-          ),
-          IconButton(
-            onPressed: index + 1 < ids.length
-                ? () => _selectHit(ids, index + 1)
-                : null,
-            tooltip: l.threadToolsPrevious,
-            icon: const Icon(Icons.keyboard_arrow_up),
-          ),
-          IconButton(
-            onPressed: index > 0 ? () => _selectHit(ids, index - 1) : null,
-            tooltip: l.threadToolsNext,
-            icon: const Icon(Icons.keyboard_arrow_down),
-          ),
-          IconButton(
-            onPressed: () => _find(),
-            tooltip: l.threadToolsSearch,
-            icon: const Icon(Icons.search),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget hitBar(SearchSelection results) => SearchHitBar(
+    index: results.index,
+    count: results.ids.length,
+    onSelect: (index) => _selectHit(results.ids, index),
+    onSearch: findInThread,
+    onClose: () => setState(() => searchHits = null),
+  );
 
-  Widget _withUnreadMarker(
-    MessageEntity entity,
-    Widget child,
-    AppLocalizations l,
-  ) {
-    if (entity.id != _firstUnread) return child;
+  Widget withUnreadMarker(String id, Widget child) {
+    if (id != _firstUnread) return child;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Divider(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: .16),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Text(
-                  '${l.threadToolsUnread} · $_unreadCount',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Divider(
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurface.withValues(alpha: .16),
-                ),
-              ),
-            ],
-          ),
-        ),
+        UnreadDivider(count: _unreadCount),
         child,
       ],
     );
   }
 
-  List<Widget> _navigationControls(AppLocalizations l) => [
-    if (_loadingOlder || _olderError || _seeking)
+  List<Widget> navigationControls(AppLocalizations l) => [
+    if (_loadingOlder || _olderError || seeking)
       Positioned(
         top: 4,
         left: 0,
@@ -418,33 +369,19 @@ mixin _ThreadNavigation on ConsumerState<ConversationDetailScreen> {
       Positioned(
         right: 14,
         bottom: 12,
-        child: Material(
-          shape: const CircleBorder(),
-          color: Theme.of(context).colorScheme.surface.withValues(alpha: .72),
-          surfaceTintColor: Colors.transparent,
-          elevation: 2,
-          shadowColor: Colors.black.withValues(alpha: .18),
-          child: Badge(
-            isLabelVisible: _newCount > 0,
-            label: Text(_newCount > 99 ? '99+' : '$_newCount'),
-            backgroundColor: Theme.of(context).colorScheme.primary,
-            textColor: Theme.of(context).colorScheme.onPrimary,
-            child: IconButton(
-              tooltip: l.threadToolsBottom,
-              icon: const Icon(Icons.keyboard_arrow_down_rounded),
-              onPressed: () {
-                _navigation++;
-                _seeking = false;
-                if (_scroll.hasClients) {
-                  _scroll.animateTo(
-                    0,
-                    duration: const Duration(milliseconds: 250),
-                    curve: Curves.easeOutCubic,
-                  );
-                }
-              },
-            ),
-          ),
+        child: JumpToLatestButton(
+          newCount: _newCount,
+          onPressed: () {
+            _navigation++;
+            seeking = false;
+            if (threadScroll.hasClients) {
+              threadScroll.animateTo(
+                0,
+                duration: const Duration(milliseconds: 250),
+                curve: Curves.easeOutCubic,
+              );
+            }
+          },
         ),
       ),
   ];

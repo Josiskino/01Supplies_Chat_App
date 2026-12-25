@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:iconsax/iconsax.dart';
 
 import '../../../config/theme/design_tokens.dart';
 import '../../shared/models/conversation_view_data.dart';
@@ -53,15 +54,24 @@ class PresenceAvatar extends StatelessWidget {
 
   Color _avatarColor(BuildContext context) => colorForName(name);
 
+  /// A customer known only by their number has no initials.
+  static final _phoneNumber = RegExp(r'^\+?[0-9][0-9 ]+$');
+
   Widget _buildInitials(bool isDark, Color color) => Center(
-    child: Text(
-      _initials,
-      style: TextStyle(
-        color: isDark ? Colors.white : color,
-        fontSize: size * 0.36,
-        fontWeight: FontWeight.w600,
-      ),
-    ),
+    child: _phoneNumber.hasMatch(name.trim())
+        ? Icon(
+            Iconsax.user,
+            size: size * 0.46,
+            color: isDark ? Colors.white : color,
+          )
+        : Text(
+            _initials,
+            style: TextStyle(
+              color: isDark ? Colors.white : color,
+              fontSize: size * 0.36,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
   );
 
   @override

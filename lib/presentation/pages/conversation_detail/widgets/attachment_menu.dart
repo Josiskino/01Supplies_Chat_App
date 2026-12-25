@@ -14,7 +14,7 @@ typedef AttachmentChoice = ({
   String label,
   IconData icon,
   Color color,
-  VoidCallback action,
+  VoidCallback? action,
 });
 
 /// One colour per kind of attachment, so that each action is found by its
@@ -29,14 +29,18 @@ abstract final class AttachmentColors {
   static const liveLocation = Color(0xFF00A5A0);
   static const contact = Color(0xFF009DE2);
   static const scan = Color(0xFFFF8A00);
+  static const template = Color(0xFF3547BF);
 }
 
 /// A scrollable grid avoids pushing the last actions below the bottom-sheet
 /// limit as the available attachment types grow.
 class AttachmentMenu extends StatelessWidget {
-  const AttachmentMenu({super.key, required this.choices});
+  const AttachmentMenu({super.key, required this.choices, this.notice});
 
   final List<AttachmentChoice> choices;
+
+  /// Why some of the choices cannot be used now.
+  final String? notice;
 
   @override
   Widget build(BuildContext context) {
@@ -55,14 +59,16 @@ class AttachmentMenu extends StatelessWidget {
               final columns = (constraints.maxWidth / (86 * scale))
                   .floor()
                   .clamp(1, 4);
-              return Wrap(
+              final grid = Wrap(
                 runSpacing: 6,
                 children: [
                   for (final choice in choices)
                     SizedBox(
                       width: constraints.maxWidth / columns,
                       child: InkWell(
-                        onTap: () => Navigator.of(context).pop(choice.action),
+                        onTap: choice.action == null
+                            ? null
+                            : () => Navigator.of(context).pop(choice.action),
                         borderRadius: BorderRadius.circular(16),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
@@ -87,7 +93,9 @@ class AttachmentMenu extends StatelessWidget {
                                 child: Icon(
                                   choice.icon,
                                   size: 24,
-                                  color: choice.color,
+                                  color: choice.action == null
+                                      ? theme.disabledColor
+                                      : choice.color,
                                 ),
                               ),
                               const SizedBox(height: DesignTokens.spaceS),
@@ -96,10 +104,12 @@ class AttachmentMenu extends StatelessWidget {
                                 textAlign: TextAlign.center,
                                 maxLines: 2,
                                 style: theme.textTheme.labelMedium?.copyWith(
-                                  color: DesignTokens.getTextColorWithOpacity(
-                                    context,
-                                    0.8,
-                                  ),
+                                  color: choice.action == null
+                                      ? theme.disabledColor
+                                      : DesignTokens.getTextColorWithOpacity(
+                                          context,
+                                          0.8,
+                                        ),
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
@@ -108,6 +118,41 @@ class AttachmentMenu extends StatelessWidget {
                         ),
                       ),
                     ),
+                ],
+              );
+              final notice = this.notice;
+              if (notice == null) return grid;
+              return Column(
+                children: [
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.secondary.withValues(alpha: .12),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 20,
+                          color: theme.colorScheme.secondary,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            notice,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  grid,
                 ],
               );
             },

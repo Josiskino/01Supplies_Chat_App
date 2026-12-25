@@ -6,6 +6,7 @@ import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../desktop/widgets/presence_avatar.dart';
 import '../../../shared/models/conversation_view_data.dart';
+import '../../../widgets/inbox/inbox_avatar.dart';
 
 /// Bande de contacts épinglés, repliable au défilement.
 ///
@@ -218,12 +219,20 @@ class _PinnedAvatar extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              child: PresenceAvatar(
-                name: conversation.name,
-                avatarUrl: conversation.avatarUrl,
-                presence: conversation.presence,
-                size: size,
-              ),
+              child: conversation.whatsapp
+                  ? InboxAvatar(
+                      name: conversation.name,
+                      size: size,
+                      badgeSize: size * .3,
+                      ringColor: ringColor,
+                      whatsapp: true,
+                    )
+                  : PresenceAvatar(
+                      name: conversation.name,
+                      avatarUrl: conversation.avatarUrl,
+                      presence: conversation.presence,
+                      size: size,
+                    ),
             ),
           ),
           SizedBox(height: labelGap),

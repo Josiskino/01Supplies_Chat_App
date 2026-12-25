@@ -8,6 +8,7 @@ import '../../services/api_client.dart';
 import '../../utils/app_logger.dart';
 import '../directory/directory_provider.dart';
 import '../messaging/support_provider.dart';
+import '../../whatsapp/whatsapp_phone.dart';
 import '../realtime/push_provider.dart';
 import 'auth_provider.dart';
 
@@ -130,6 +131,15 @@ class AuthStatusNotifier extends _$AuthStatusNotifier {
     }
     if (!ref.mounted) return;
     // Revoke push ownership while the authenticated request can still succeed.
+    try {
+      await ref
+          .read(whatsAppPhoneProvider)
+          .forget()
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Its token is deleted below: Wattisend then drops the phone by itself.
+    }
+    if (!ref.mounted) return;
     try {
       await ref.read(pushNotificationsProvider).setSession(null);
     } catch (error) {

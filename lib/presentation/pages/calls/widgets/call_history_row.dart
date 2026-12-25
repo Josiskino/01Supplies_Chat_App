@@ -5,20 +5,15 @@ import 'package:supplies_calls/support.dart';
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/utils/localization_helper.dart';
+import '../../../../core/whatsapp/whatsapp_store.dart';
 import '../../../../domain/entity/auth/user_role.dart';
 import '../../../widgets/inbox/conversation_title.dart';
 import '../../../widgets/inbox/inbox_avatar.dart';
+import '../../whatsapp/whatsapp_message_view.dart'
+    show whatsAppDate, whatsAppName;
 import '../call_copy.dart';
 
-/// One call of the history, laid out like an inbox conversation row.
-///
-/// - avatar with its role badge (the same [InboxAvatar] as the inbox);
-/// - name, then the order reference in grey, then the time;
-/// - one muted line: direction icon, short status, duration when answered,
-///   and the agent who answered or launched the call;
-/// - a round call-back button on the trailing edge.
-///
-/// Missed calls are the only ones painted red, iOS style.
+/// One support call of the history.
 class SupportCallHistoryRow extends StatelessWidget {
   const SupportCallHistoryRow({
     super.key,
@@ -37,6 +32,147 @@ class SupportCallHistoryRow extends StatelessWidget {
 
   /// Calls the participant back on the same support conversation.
   final VoidCallback? onCallback;
+  final bool reserveCallbackSlot;
+  final bool appleTypography;
+  final DateTime? now;
+
+  static UserRole? roleOf(String role) => switch (role.split('.').last) {
+    'client' || 'customer' => UserRole.client,
+    'driver' || 'delivery' => UserRole.delivery,
+    'vendor' => UserRole.vendor,
+    _ => null,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = LocalizationHelper.of(context);
+    final kind = CallCopy.historyKind(call, viewerId: viewerId);
+    final agent = switch (kind) {
+      CallHistoryKind.incoming ||
+      CallHistoryKind.outgoing ||
+      CallHistoryKind.ongoing ||
+      CallHistoryKind.noAnswer => _agentLabel(l10n.callsByYou),
+      _ => null,
+    };
+    return CallHistoryRow(
+      id: call.id,
+      name: call.caller.name,
+      avatarUrl: call.caller.avatarUrl,
+      role: roleOf(call.caller.role),
+      reference: call.context.reference.trim(),
+      kind: kind,
+      at: call.createdAt,
+      detail: [
+        CallCopy.historyLabel(l10n, call, viewerId: viewerId),
+        if (call.connectedAt != null && call.endedAt != null)
+          CallCopy.duration(l10n, call.durationAt(call.endedAt!)),
+        ?agent,
+      ].join(' · '),
+      onOpenConversation: onOpenConversation,
+      onCallback: onCallback,
+      reserveCallbackSlot: reserveCallbackSlot,
+      appleTypography: appleTypography,
+      now: now,
+    );
+  }
+
+  /// Agent who answered (incoming) or launched (callback) the call.
+  String? _agentLabel(String you) {
+    final name = call.agentName?.trim();
+    if (viewerId != null && call.agentId == viewerId) return you;
+    if (name == null || name.isEmpty) return null;
+    return name;
+  }
+}
+
+/// One WhatsApp call of the history: the same row, with the Wattisend badge.
+class WhatsAppCallHistoryRow extends StatelessWidget {
+  const WhatsAppCallHistoryRow({
+    super.key,
+    required this.call,
+    this.onOpenConversation,
+    this.onCallback,
+    this.reserveCallbackSlot = false,
+    this.appleTypography = false,
+  });
+
+  final WhatsAppRow call;
+  final VoidCallback? onOpenConversation;
+  final VoidCallback? onCallback;
+  final bool reserveCallbackSlot;
+  final bool appleTypography;
+
+  static String nameOf(WhatsAppRow call) =>
+      whatsAppName((call['name'] ?? call['phone'])?.toString() ?? 'WhatsApp');
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = LocalizationHelper.of(context);
+    final kind = CallCopy.whatsAppKind(call);
+    final seconds = call['duration_seconds'];
+    return CallHistoryRow(
+      id: call['id'] as String,
+      name: nameOf(call),
+      whatsapp: true,
+      kind: kind,
+      at: whatsAppDate(call['at']) ?? DateTime.now(),
+      detail: [
+        CallCopy.kindLabel(l10n, kind),
+        if (call['answered_at'] != null && seconds is int)
+          CallCopy.duration(l10n, Duration(seconds: seconds)),
+        // Nobody took a missed call.
+        if (call['mine'] == true && kind != CallHistoryKind.missed)
+          l10n.callsByYou,
+      ].join(' · '),
+      onOpenConversation: onOpenConversation,
+      onCallback: onCallback,
+      reserveCallbackSlot: reserveCallbackSlot,
+      appleTypography: appleTypography,
+    );
+  }
+}
+
+/// One call of the history, laid out like an inbox conversation row.
+///
+/// - avatar with its role badge (the same [InboxAvatar] as the inbox);
+/// - name, then the order reference in grey, then the time;
+/// - one muted line: direction icon, short status, duration when answered,
+///   and the agent who answered or launched the call;
+/// - a round call-back button on the trailing edge.
+///
+/// Missed calls are the only ones painted red, iOS style.
+class CallHistoryRow extends StatelessWidget {
+  const CallHistoryRow({
+    super.key,
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.detail,
+    required this.at,
+    this.avatarUrl,
+    this.role,
+    this.whatsapp = false,
+    this.reference = '',
+    this.onOpenConversation,
+    this.onCallback,
+    this.reserveCallbackSlot = false,
+    this.appleTypography = false,
+    this.now,
+  });
+
+  final String id;
+  final String name;
+  final String? avatarUrl;
+  final UserRole? role;
+  final bool whatsapp;
+
+  /// Order the call is about, if any.
+  final String reference;
+  final CallHistoryKind kind;
+  final String detail;
+  final DateTime at;
+  final VoidCallback? onOpenConversation;
+  final VoidCallback? onCallback;
 
   /// Keeps the call-back column even on rows that cannot call back, so the
   /// times of every row stay aligned.
@@ -52,18 +188,10 @@ class SupportCallHistoryRow extends StatelessWidget {
 
   static const Color _answeredColor = Color(0xFF2EB872);
 
-  static UserRole? roleOf(String role) => switch (role.split('.').last) {
-    'client' || 'customer' => UserRole.client,
-    'driver' || 'delivery' => UserRole.delivery,
-    'vendor' => UserRole.vendor,
-    _ => null,
-  };
-
   @override
   Widget build(BuildContext context) {
     final l10n = LocalizationHelper.of(context);
     final theme = Theme.of(context);
-    final kind = CallCopy.historyKind(call, viewerId: viewerId);
     final missed = kind == CallHistoryKind.missed;
     final muted = DesignTokens.getTextColorWithOpacity(
       context,
@@ -129,31 +257,13 @@ class SupportCallHistoryRow extends StatelessWidget {
       CallHistoryKind.noAnswer => (Icons.call_missed_outgoing_rounded, muted),
     };
 
-    final duration = call.connectedAt != null && call.endedAt != null
-        ? CallCopy.duration(l10n, call.durationAt(call.endedAt!))
-        : null;
-    final agent = switch (kind) {
-      CallHistoryKind.incoming ||
-      CallHistoryKind.outgoing ||
-      CallHistoryKind.ongoing ||
-      CallHistoryKind.noAnswer => _agentLabel(l10n.callsByYou),
-      _ => null,
-    };
-    final detail = [
-      CallCopy.historyLabel(l10n, call, viewerId: viewerId),
-      ?duration,
-      ?agent,
-    ].join(' · ');
-
-    final reference = call.context.reference.trim();
-    final role = roleOf(call.caller.role);
-
     final content = Row(
       children: [
         InboxAvatar(
-          name: call.caller.name,
-          avatarUrl: call.caller.avatarUrl,
+          name: name,
+          avatarUrl: avatarUrl,
           role: role,
+          whatsapp: whatsapp,
           size: DesignTokens.inboxAvatarMobile,
           badgeSize: DesignTokens.inboxRoleBadgeMobile,
           ringColor: theme.scaffoldBackgroundColor,
@@ -170,7 +280,7 @@ class SupportCallHistoryRow extends StatelessWidget {
                 children: [
                   Expanded(
                     child: ConversationTitle(
-                      name: call.caller.name,
+                      name: name,
                       orderNumber: reference.isEmpty ? null : reference,
                       nameStyle: nameStyle,
                       orderStyle: referenceStyle,
@@ -182,8 +292,8 @@ class SupportCallHistoryRow extends StatelessWidget {
                   ),
                   const SizedBox(width: DesignTokens.spaceS),
                   Text(
-                    CallCopy.historyTime(l10n, call.createdAt, now: now),
-                    key: ValueKey('call-time-${call.id}'),
+                    CallCopy.historyTime(l10n, at, now: now),
+                    key: ValueKey('call-time-$id'),
                     style: timeStyle,
                     maxLines: 1,
                   ),
@@ -208,7 +318,7 @@ class SupportCallHistoryRow extends StatelessWidget {
                     TextSpan(text: detail),
                   ],
                 ),
-                key: ValueKey('call-detail-${call.id}'),
+                key: ValueKey('call-detail-$id'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: detailStyle,
@@ -223,7 +333,7 @@ class SupportCallHistoryRow extends StatelessWidget {
             child: onCallback == null
                 ? null
                 : _CallbackButton(
-                    key: ValueKey('callback-${call.id}'),
+                    key: ValueKey('callback-$id'),
                     tooltip: l10n.callCallback,
                     onPressed: onCallback!,
                   ),
@@ -251,14 +361,6 @@ class SupportCallHistoryRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  /// Agent who answered (incoming) or launched (callback) the call.
-  String? _agentLabel(String you) {
-    final name = call.agentName?.trim();
-    if (viewerId != null && call.agentId == viewerId) return you;
-    if (name == null || name.isEmpty) return null;
-    return name;
   }
 }
 

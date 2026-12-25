@@ -88,7 +88,9 @@ class DioClient implements ApiClientInterface {
       data: {
         'url': fullUrl,
         'queryParameters': queryParameters,
-        'body': LogRedaction.redact(data),
+        'body': path.startsWith('messaging/whatsapp/')
+            ? '[redacted]'
+            : LogRedaction.redact(data),
       },
     );
 

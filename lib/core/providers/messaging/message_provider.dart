@@ -81,6 +81,26 @@ class ThreadLocked extends ThreadState {
   const ThreadLocked();
 }
 
+/// The conversation a forwarded message is taken from. Its files are only
+/// brought to the device when their turn comes.
+abstract interface class OutgoingSource {
+  /// Throws when the message may not leave any more: edited, deleted, or the
+  /// destination was closed meanwhile.
+  void check();
+
+  /// The file at [index], on the device.
+  Future<String> file(int index);
+
+  /// The server kept it as [messageId].
+  Future<void> sent(String messageId);
+
+  /// It could not leave: its bubble offers to try again.
+  void failed();
+
+  /// Nothing will be asked any more.
+  void close();
+}
+
 /// One outgoing message waiting in the thread's outbox: a plain text (no
 /// [paths]) or a batch of attachments.
 ///
@@ -88,6 +108,7 @@ class ThreadLocked extends ThreadState {
 /// leaves it in place, marked failed, for a retry or a discard.
 class OutgoingAttachment {
   OutgoingAttachment({
+    this.source,
     required this.id,
     required this.paths,
     required this.type,
@@ -105,6 +126,9 @@ class OutgoingAttachment {
   /// (a document tile needs its name before any server metadata exists).
   final List<MessageAttachmentEntity> details;
   final Map<String, String> mediaIds = {};
+
+  /// Where a forwarded message comes from; null for what was written here.
+  final OutgoingSource? source;
 
   /// Position of the pending bubble in the thread.
   DateTime queuedAt = DateTime.now();
@@ -144,7 +168,9 @@ class Thread extends _$Thread {
   Future<void> _outbox = Future<void>.value();
   bool _refreshing = false;
   Completer<void>? _refreshDone;
-  final Set<String> _deleted = {};
+
+  /// Messages deleted while this thread is followed, and when.
+  final Map<String, DateTime> _deleted = {};
   final Set<String> _historyIds = {};
   void Function()? _releaseRetries;
   bool _refreshAgain = false;
@@ -171,7 +197,8 @@ class Thread extends _$Thread {
     final generation = ++_generation;
     _owner = owner;
     for (final operation in _outgoing.values) {
-      if (operation.type == MessageType.audio) {
+      operation.source?.close();
+      if (operation.type == MessageType.audio && operation.source == null) {
         for (final path in operation.paths) {
           unawaited(deleteTemporaryVoiceRecording(path));
         }
@@ -339,7 +366,7 @@ class Thread extends _$Thread {
             ? _failedEchoOf(incoming)
             : null;
         if (echoed != null) {
-          _outgoing.remove(echoed)?.progress.dispose();
+          _forget(echoed);
           _releaseIfIdle();
         }
         _publish(
@@ -367,7 +394,11 @@ class Thread extends _$Thread {
       if (event.eventName == 'message.deleted') {
         final id = (event.data['messageId'] ?? event.data['id'])?.toString();
         if (id != null) {
-          _deleted.add(id);
+          _deleted[id] =
+              DateTime.tryParse(
+                event.data['deletedAt']?.toString() ?? '',
+              )?.toLocal() ??
+              DateTime.now();
           _publish(_merge(_messages, const []));
         }
         return;
@@ -416,14 +447,18 @@ class Thread extends _$Thread {
   ) {
     final byId = {
       for (final message in current)
-        message.id: _deleted.contains(message.id) && !message.isDeleted
-            ? message.asDeleted()
+        message.id: _deleted.containsKey(message.id) && !message.isDeleted
+            ? message.asDeleted(at: _deleted[message.id])
             : message,
     };
     for (final message in incoming) {
       final old = byId[message.id];
-      final updated = _deleted.contains(message.id) || old?.isDeleted == true
-          ? (message.isDeleted ? message : message.asDeleted())
+      final updated =
+          message.isDeleted ||
+              _deleted.containsKey(message.id) ||
+              old?.isDeleted == true
+          // The time first known stays: the server only dates its last change.
+          ? message.asDeleted(at: old?.deletedAt ?? _deleted[message.id])
           : message;
       byId[message.id] =
           old != null && old.delivery.index > updated.delivery.index
@@ -520,7 +555,7 @@ class Thread extends _$Thread {
       return false;
     }
     final operation = OutgoingAttachment(
-      id: 'pending-${DateTime.now().microsecondsSinceEpoch}',
+      id: _pendingId(),
       paths: const [],
       type: MessageType.text,
       content: text,
@@ -529,6 +564,43 @@ class Thread extends _$Thread {
     _outgoing[operation.id] = operation;
     unawaited(_enqueue(operation));
     return true;
+  }
+
+  /// Shows a message of another conversation at once, to leave in its turn.
+  /// [files] are displayed from where they are until [source] brings them.
+  bool enqueueForward(
+    MessageEntity message, {
+    required List<MessageAttachmentEntity> files,
+    required OutgoingSource source,
+  }) {
+    if (_owner == null || state.value is! ThreadMessages) return false;
+    final operation = OutgoingAttachment(
+      id: _pendingId(),
+      paths: [for (final file in files) file.url],
+      type: message.type,
+      content: message.content.trim(),
+      details: List.unmodifiable(files),
+      source: source,
+    );
+    // Several messages in the same instant keep their order.
+    final last = _outgoing.values.lastOrNull?.queuedAt;
+    if (last != null && !operation.queuedAt.isAfter(last)) {
+      operation.queuedAt = last.add(const Duration(milliseconds: 1));
+    }
+    _outgoing[operation.id] = operation;
+    unawaited(_enqueue(operation));
+    return true;
+  }
+
+  int _sequence = 0;
+  String _pendingId() =>
+      'pending-${DateTime.now().microsecondsSinceEpoch}-${_sequence++}';
+
+  OutgoingAttachment? _forget(String id) {
+    final operation = _outgoing.remove(id);
+    operation?.progress.dispose();
+    operation?.source?.close();
+    return operation;
   }
 
   Future<T> _serialize<T>(Future<T> Function() task) {
@@ -704,7 +776,7 @@ class Thread extends _$Thread {
   }) async {
     if (filePaths.isEmpty || filePaths.length > 10) return false;
     final operation = OutgoingAttachment(
-      id: 'pending-${DateTime.now().microsecondsSinceEpoch}',
+      id: _pendingId(),
       paths: List.unmodifiable(filePaths),
       type: type,
       content: content,
@@ -717,14 +789,13 @@ class Thread extends _$Thread {
 
   Future<void> discardAttachment(String id) async {
     if (_queued.contains(id)) return;
-    final operation = _outgoing.remove(id);
+    final operation = _forget(id);
     if (operation == null) return;
-    operation.progress.dispose();
     _releaseIfIdle();
     state = AsyncData(
       ThreadMessages(_messages.where((m) => m.id != id).toList()),
     );
-    if (operation.type == MessageType.audio) {
+    if (operation.type == MessageType.audio && operation.source == null) {
       for (final path in operation.paths) {
         await deleteTemporaryVoiceRecording(path);
       }
@@ -749,7 +820,9 @@ class Thread extends _$Thread {
     final pending = _pendingOf(operation, owner);
     state = AsyncData(ThreadMessages(_merge(_messages, [pending])));
     bool sent = false;
+    final source = operation.source;
     try {
+      source?.check();
       if (!await _ensureParticipation(owner, generation)) return false;
       final count = operation.paths.length;
       for (final (index, path) in operation.paths.indexed) {
@@ -766,12 +839,15 @@ class Thread extends _$Thread {
           );
         }
 
+        final file = await source?.file(index) ?? path;
+        if (!_current(owner, generation)) return false;
+        source?.check();
         final String? mediaId;
         if (isVideo) {
           mediaId = await ref
               .read(privateVideoUploadProvider)
               .upload(
-                path,
+                file,
                 idempotencyKey: '$conversationId-${operation.id}-$index',
                 isActive: () => _current(owner, generation),
                 onProgress: reportProgress,
@@ -779,7 +855,7 @@ class Thread extends _$Thread {
         } else {
           final upload = await ref
               .read(uploadMediaUseCaseProvider)
-              .call(UploadMediaParams(path, onProgress: reportProgress));
+              .call(UploadMediaParams(file, onProgress: reportProgress));
           mediaId = upload.getRight().toNullable()?.id;
         }
         if (!_current(owner, generation)) return false;
@@ -787,6 +863,8 @@ class Thread extends _$Thread {
         operation.mediaIds[path] = mediaId;
         operation.progress.value = (index + 1) / count;
       }
+      // Files may take long enough for the original to be deleted.
+      source?.check();
       sent = await _transmit(
         operation.content,
         replyTo: operation.replyTo,
@@ -797,6 +875,9 @@ class Thread extends _$Thread {
         owner: owner,
         generation: generation,
       );
+      if (_lastConfirmedMessageId case final id? when sent) {
+        unawaited(source?.sent(id));
+      }
       return sent;
     } catch (_) {
       return false;
@@ -804,14 +885,16 @@ class Thread extends _$Thread {
       if (_current(owner, generation)) {
         final retained = _messages.where((m) => m.id != operation.id).toList();
         if (sent) {
-          _outgoing.remove(operation.id)?.progress.dispose();
+          _forget(operation.id);
           for (final path in operation.paths) {
-            if (operation.type == MessageType.audio) {
+            if (operation.type == MessageType.audio &&
+                operation.source == null) {
               unawaited(deleteTemporaryVoiceRecording(path));
             }
           }
         } else {
           retained.add(pending.copyWith(isPending: false, isFailed: true));
+          source?.failed();
         }
         state = AsyncData(ThreadMessages(_merge(const [], retained)));
       }
@@ -913,7 +996,7 @@ class Thread extends _$Thread {
     final generation = _generation;
     final result = await ref.read(messageRepositoryProvider).delete(messageId);
     if (!_current(owner, generation) || result.isLeft()) return false;
-    _deleted.add(messageId);
+    _deleted[messageId] = DateTime.now();
     _publish(_merge(_messages, const []));
     requestSupportQueueRefresh(ref);
     return true;
@@ -1081,7 +1164,7 @@ class Thread extends _$Thread {
               if (message.senderId == owner) ?_failedEchoOf(message),
           };
           for (final id in echoes) {
-            _outgoing.remove(id)?.progress.dispose();
+            _forget(id);
           }
           if (echoes.isNotEmpty) _releaseIfIdle();
           _publish(

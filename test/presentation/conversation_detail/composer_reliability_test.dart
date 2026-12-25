@@ -5,6 +5,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/message_composer.dart';
 
 void main() {
+  testWidgets('attachment button stays centered as the field grows', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(body: MessageComposer(onSend: (_) async => true)),
+        ),
+      ),
+    );
+    final input = find.byType(TextField);
+    final field = find
+        .ancestor(of: input, matching: find.byType(Container))
+        .first;
+    for (final text in ['', 'Une ligne', 'Un\nDeux\nTrois']) {
+      await tester.enterText(input, text);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(find.byTooltip('Ajouter une pièce jointe')).dy,
+        closeTo(tester.getCenter(field).dy, 0.5),
+      );
+    }
+  });
+
   testWidgets('failed submission retains draft and prevents duplicate sends', (
     tester,
   ) async {

@@ -521,6 +521,10 @@
   "chatAttachPhotoLibrary": "Photothèque",
   "chatAttachCamera": "Prendre une photo",
   "chatMessageDeleted": "Message supprimé",
+  "chatMessageEdited": "Modifié",
+  "callTraceVoice": "Appel vocal",
+  "callTraceMissed": "Appel vocal manqué",
+  "callTraceCallBack": "Touchez pour rappeler",
   "chatAttachDocument": "Document",
   "chatAttachVideo": "Vidéo",
   "chatVideoOpenAction": "Lire la vidéo",
@@ -755,7 +759,9 @@
   "chatForwardTitle": "Transférer vers…",
   "chatForwardSearch": "Nom, téléphone ou commande",
   "chatForwardEmpty": "Aucun destinataire trouvé",
-  "chatForwardConfirmed": "Messages transférés",
+  "chatForwardStarted": "{count, plural, one{Transfert en cours…} other{Transfert en cours vers {count} destinataires…}}",
+  "chatForwardIncomplete": "Des messages transférés ne sont pas partis. Ouvrez la conversation pour réessayer.",
+  "chatForwardLost": "Le transfert n’a pas pu se faire. Vérifiez la connexion, puis transférez à nouveau.",
   "chatForwardFailed": "Le transfert s’est interrompu. Réessayez pour envoyer les messages restants.",
   "chatPhotoPreview": "Aperçu photo",
   "chatPhotoEdit": "Modifier la photo",
@@ -785,6 +791,13 @@
   "chatPhotoYellow": "Jaune",
   "chatPhotoGreen": "Vert",
   "chatPhotoBlue": "Bleu",
+  "@chatForwardStarted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "@chatForwardToMany": {
     "placeholders": {
       "count": {

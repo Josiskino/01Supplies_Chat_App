@@ -15,16 +15,13 @@ import 'package:supplies_chat_app/core/providers/messaging/message_provider.dart
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
 import 'package:supplies_chat_app/core/providers/messaging/thread_marks_provider.dart';
 import 'package:supplies_chat_app/core/services/document_file_service.dart';
-import 'package:supplies_chat_app/data/datasources/remote/private_video_upload.dart';
 import 'package:supplies_chat_app/core/utils/chat_location_message.dart';
 import 'package:supplies_chat_app/core/utils/localization_helper.dart';
 import 'package:supplies_chat_app/domain/entity/directory/directory_contact_entity.dart';
-import 'package:supplies_chat_app/domain/entity/media/media_upload_entity.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_entity.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_attachment_entity.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
-import 'package:supplies_chat_app/domain/repository/media/media_repository.dart';
 import 'package:supplies_chat_app/domain/repository/messaging/support_repository.dart';
 import 'package:supplies_chat_app/domain/usecases/messaging/support_usecases.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
@@ -123,6 +120,41 @@ class _Thread extends Thread {
   @override
   Future<void> markRead() async {}
 
+  Future<void> _outbox = Future.value();
+
+  /// The outbox without its bubbles: see message_forwarder_test.dart.
+  @override
+  bool enqueueForward(
+    MessageEntity message, {
+    required List<MessageAttachmentEntity> files,
+    required OutgoingSource source,
+  }) {
+    _outbox = _outbox.then((_) async {
+      source.check();
+      final media = [
+        for (var i = 0; i < files.length; i++) (await source.file(i)),
+      ];
+      if (await send(
+        message.content,
+        type: message.type,
+        attachmentMediaIds: media,
+      )) {
+        if (lastConfirmedMessageId case final id?) await source.sent(id);
+        source.close();
+      } else {
+        source.failed();
+      }
+    });
+    return true;
+  }
+
+  @override
+  bool enqueueText(String content, {String? replyTo}) {
+    if (content.trim().isEmpty) return false;
+    _outbox = _outbox.then((_) => send(content));
+    return true;
+  }
+
   @override
   Future<bool> send(
     String content, {
@@ -139,53 +171,6 @@ class _Thread extends Thread {
     sent.add(content);
     return true;
   }
-}
-
-class _ImageDownloads extends DocumentFileService {
-  _ImageDownloads() : super(isDesktop: false);
-
-  int count = 0;
-
-  @override
-  Future<File> obtain({
-    required String source,
-    required String fileName,
-    String? mediaId,
-    int? expectedSize,
-    Future<String?> Function()? renewUrl,
-    void Function(double)? onProgress,
-    CancelToken? cancelToken,
-    String? playbackScope,
-  }) async {
-    expect(source, 'https://media.example.test/private/photo');
-    expect(mediaId, 'original-media');
-    expect(fileName, 'photo.png');
-    expect(renewUrl, isNotNull);
-    count++;
-    return File('/downloaded/photo.png');
-  }
-}
-
-class _ImageUploads implements MediaRepository {
-  int count = 0;
-
-  @override
-  Future<Either<Failure, MediaUploadEntity>> upload(
-    UploadMediaParams params,
-  ) async {
-    expect(params.filePath, '/downloaded/photo.png');
-    count++;
-    return Right(
-      MediaUploadEntity(
-        id: 'new-media-$count',
-        url: 'https://media.example.test/new',
-      ),
-    );
-  }
-
-  @override
-  Future<Either<Failure, MediaUploadEntity>> getById(String mediaId) =>
-      throw UnimplementedError();
 }
 
 class _ForwardDownloads extends DocumentFileService {
@@ -208,44 +193,6 @@ class _ForwardDownloads extends DocumentFileService {
     received.add(fileName);
     return File('/download/$fileName');
   }
-}
-
-class _ForwardVideos implements PrivateVideoUpload {
-  final keys = <String>[];
-  @override
-  Future<String?> upload(
-    String path, {
-    required String idempotencyKey,
-    required bool Function() isActive,
-    required void Function(int, int) onProgress,
-  }) async {
-    expect(path, '/download/gate.mp4');
-    expect(isActive(), isTrue);
-    keys.add(idempotencyKey);
-    return 'copy-video';
-  }
-}
-
-class _ForwardFiles implements MediaRepository {
-  final received = <String>[];
-
-  @override
-  Future<Either<Failure, MediaUploadEntity>> upload(
-    UploadMediaParams params,
-  ) async {
-    final filename = params.filePath.split('/').last;
-    received.add(filename);
-    return Right(
-      MediaUploadEntity(
-        id: 'copy-$filename',
-        url: 'https://media.example.test/new',
-      ),
-    );
-  }
-
-  @override
-  Future<Either<Failure, MediaUploadEntity>> getById(String mediaId) =>
-      throw UnimplementedError();
 }
 
 class _ReceiptThread extends _Thread {
@@ -418,7 +365,7 @@ void main() {
       find.byIcon(CupertinoIcons.arrowshape_turn_up_right_fill),
       findsOneWidget,
     );
-    await tester.tap(find.byTooltip('Forward'));
+    await tester.tap(find.text('Forward (2)'));
     await tester.pumpAndSettle();
 
     expect(find.text('Dispatch'), findsNothing);
@@ -434,7 +381,7 @@ void main() {
   });
 
   testWidgets(
-    'selection survives filtering and retries only missing deliveries',
+    'selection survives filtering and one failure does not hold the others',
     (tester) async {
       final direct = _OpenDirect();
       final deliveries = <(String, String)>[];
@@ -502,7 +449,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tapAt(tester.getCenter(find.text('Rue des Flamboyants')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Forward'));
+      await tester.tap(find.text('Forward (2)'));
       await tester.pumpAndSettle();
 
       Future<void> toggle(String name) async {
@@ -553,33 +500,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(direct.opened, ['a', 'b']);
-      expect(deliveries, [
-        ('target', 'Pickup at 8'),
-        ('target', _position.encode()),
-        ('direct-a', 'Pickup at 8'),
-        ('direct-b', 'Pickup at 8'),
-        ('direct-b', _position.encode()),
-      ]);
-      expect(find.text('Delivery incomplete for 1 recipient.'), findsOneWidget);
-      expect(find.byType(ForwardMessagesScreen), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
-      await tester.pumpAndSettle();
-      expect(deliveries.last, ('direct-a', _position.encode()));
-      expect(attempts.length, 7);
-      expect(deliveries.toSet().length, 6);
-      expect(direct.opened, ['a', 'b']);
+      List<String> received(String id) => [
+        for (final (to, text) in deliveries)
+          if (to == id) text,
+      ];
+      expect(received('target'), ['Pickup at 8', _position.encode()]);
+      expect(received('direct-a'), ['Pickup at 8']);
+      expect(received('direct-b'), ['Pickup at 8', _position.encode()]);
+      // The screen does not wait: the missing one is retried from its bubble.
+      expect(attempts.length, 6);
       expect(find.byType(ForwardMessagesScreen), findsNothing);
       expect(find.text('1 message selected'), findsNothing);
     },
   );
 
   testWidgets(
-    'private files, video jobs and voice notes are copied once even when the comment fails',
+    'private files, videos and voice notes follow in order, then the comment',
     (tester) async {
       final sent = <String>[];
       final downloads = _ForwardDownloads();
-      final uploads = _ForwardFiles();
-      final videos = _ForwardVideos();
       final ids = <String>[];
       var comments = 0;
       final messages = [
@@ -650,7 +589,7 @@ void main() {
                 source: messages,
                 onDelivery: (dest, text, media) {
                   expect(dest, 'target');
-                  if (text == 'Handle with care') return ++comments == 2;
+                  if (text == 'Handle with care') comments++;
                   ids.addAll(media);
                   return true;
                 },
@@ -658,8 +597,6 @@ void main() {
             ),
             currentUserIdProvider.overrideWithValue('me'),
             documentFileServiceProvider.overrideWithValue(downloads),
-            mediaRepositoryProvider.overrideWithValue(uploads),
-            privateVideoUploadProvider.overrideWithValue(videos),
           ],
           child: MaterialApp.router(
             routerConfig: router,
@@ -679,16 +616,13 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Forward'));
       await tester.pumpAndSettle();
       expect(comments, 1);
-      expect(sent, ['invoice.pdf', 'gate.mp4', 'memo.m4a']);
-      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
-      await tester.pumpAndSettle();
-      expect(comments, 2);
       expect(sent, ['invoice.pdf', 'gate.mp4', 'memo.m4a', 'Handle with care']);
       expect(downloads.received, ['invoice.pdf', 'gate.mp4', 'memo.m4a']);
-      expect(uploads.received, ['invoice.pdf', 'memo.m4a']);
-      expect(videos.keys, hasLength(1));
-      expect(videos.keys.single, isNotEmpty);
-      expect(ids, ['copy-invoice.pdf', 'copy-video', 'copy-memo.m4a']);
+      expect(ids, [
+        '/download/invoice.pdf',
+        '/download/gate.mp4',
+        '/download/memo.m4a',
+      ]);
       final container = ProviderScope.containerOf(
         tester.element(find.text('Open forwarding')),
       );
@@ -702,157 +636,4 @@ void main() {
       expect(outcome?.single?.name, 'Driver A');
     },
   );
-
-  for (final multiple in [false, true]) {
-    testWidgets(
-      'photo retries reuse a private media ID per destination (multiple: $multiple)',
-      (tester) async {
-        final sent = <String>[];
-        final forwarded = <String>[];
-        final downloads = _ImageDownloads();
-        final uploads = _ImageUploads();
-        int imageAttempts = 0;
-        final messages = [
-          MessageEntity(
-            id: 'text',
-            conversationId: 'source',
-            senderId: 'sender',
-            content: 'Gate code',
-            type: MessageType.text,
-            delivery: MessageDelivery.sent,
-            sentAt: DateTime(2026),
-          ),
-          MessageEntity(
-            id: 'photo',
-            conversationId: 'source',
-            senderId: 'sender',
-            content: 'Blue gate',
-            type: MessageType.image,
-            delivery: MessageDelivery.sent,
-            sentAt: DateTime(2026, 1, 1, 1),
-            attachmentDetails: const [
-              MessageAttachmentEntity(
-                url: 'https://media.example.test/private/photo',
-                mediaId: 'original-media',
-                mimeType: 'image/png',
-              ),
-            ],
-          ),
-        ];
-        final router = GoRouter(
-          routes: [
-            GoRoute(
-              path: '/',
-              builder: (context, _) => Consumer(
-                builder: (context, ref, _) {
-                  ref.watch(threadProvider('source'));
-                  return Scaffold(
-                    body: TextButton(
-                      onPressed: () => context.push(
-                        AppUiRoute.forwardMessages,
-                        extra: ForwardMessagesArgs(
-                          sourceConversationId: 'source',
-                          messages: messages,
-                          onForwarded: forwarded.add,
-                        ),
-                      ),
-                      child: const Text('Open forwarding'),
-                    ),
-                  );
-                },
-              ),
-            ),
-            GoRoute(
-              path: AppUiRoute.forwardMessages,
-              builder: (_, state) => ForwardMessagesScreen(
-                args: state.extra! as ForwardMessagesArgs,
-              ),
-            ),
-          ],
-        );
-        addTearDown(router.dispose);
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              supportQueueProvider.overrideWith(_Inbox.new),
-              openDirectConversationUseCaseProvider.overrideWithValue(
-                _OpenDirect(),
-              ),
-              contactDirectoryProvider.overrideWithValue(
-                const ContactDirectoryView(
-                  contacts: [
-                    DirectoryContactEntity(
-                      key: 'a',
-                      userId: 'a',
-                      name: 'Amélie',
-                    ),
-                  ],
-                ),
-              ),
-              threadProvider.overrideWith(
-                () => _Thread(
-                  sent,
-                  source: messages,
-                  onDelivery: (id, text, ids) {
-                    if (text == 'Gate code') return true;
-                    if (id == 'direct-a') {
-                      expect(ids, ['new-media-2']);
-                      return true;
-                    }
-                    expect(id, 'target');
-                    expect(ids, ['new-media-1']);
-                    return ++imageAttempts == 2;
-                  },
-                ),
-              ),
-              currentUserIdProvider.overrideWithValue('me'),
-              documentFileServiceProvider.overrideWithValue(downloads),
-              mediaRepositoryProvider.overrideWithValue(uploads),
-            ],
-            child: MaterialApp.router(
-              routerConfig: router,
-              localizationsDelegates: AppLocalizations.localizationsDelegates,
-              supportedLocales: AppLocalizations.supportedLocales,
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Open forwarding'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Driver A'));
-        await tester.pumpAndSettle();
-        if (multiple) {
-          await tester.tap(find.text('Amélie'));
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(
-          find.widgetWithText(
-            FilledButton,
-            multiple ? 'Forward to 2 recipients' : 'Forward',
-          ),
-        );
-        await tester.pumpAndSettle();
-        final delivered = [
-          'Gate code',
-          if (multiple) ...['Gate code', 'Blue gate'],
-        ];
-        expect(sent, delivered);
-        expect(forwarded, ['text']);
-        expect(
-          find.textContaining(
-            multiple ? 'Delivery incomplete' : 'Forwarding stopped',
-          ),
-          findsOneWidget,
-        );
-
-        await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
-        await tester.pumpAndSettle();
-        expect(sent, [...delivered, 'Blue gate']);
-        expect(forwarded, ['text', 'photo']);
-        expect(downloads.count, multiple ? 2 : 1);
-        expect(uploads.count, multiple ? 2 : 1);
-      },
-    );
-  }
 }

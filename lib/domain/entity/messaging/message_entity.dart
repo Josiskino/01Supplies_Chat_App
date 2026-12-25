@@ -62,6 +62,8 @@ class MessageEntity {
     this.isPending = false,
     this.isFailed = false,
     this.isDeleted = false,
+    this.editedAt,
+    this.deletedAt,
   });
 
   final String id;
@@ -101,6 +103,10 @@ class MessageEntity {
   final bool isFailed;
   final bool isDeleted;
 
+  /// When its author last changed the text.
+  final DateTime? editedAt;
+  final DateTime? deletedAt;
+
   MessageEntity copyWith({
     MessageDelivery? delivery,
     UserEntity? sender,
@@ -128,10 +134,12 @@ class MessageEntity {
     isPending: isPending ?? this.isPending,
     isFailed: isFailed ?? this.isFailed,
     isDeleted: isDeleted,
+    editedAt: editedAt,
+    deletedAt: deletedAt,
   );
 
   /// The deleted record retains its place in the thread without the payload.
-  MessageEntity asDeleted() => MessageEntity(
+  MessageEntity asDeleted({DateTime? at}) => MessageEntity(
     id: id,
     conversationId: conversationId,
     senderId: senderId,
@@ -141,6 +149,7 @@ class MessageEntity {
     sentAt: sentAt,
     sender: sender,
     isDeleted: true,
+    deletedAt: at ?? deletedAt,
   );
 
   bool get hasAttachments => attachments.isNotEmpty;

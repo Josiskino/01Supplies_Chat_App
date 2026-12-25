@@ -19,9 +19,11 @@ import '../../../core/utils/localization_helper.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
+import '../../shared/thread_history.dart';
 import '../../widgets/common/app_date_picker.dart';
 import '../../widgets/section_app_bar_title.dart';
 import '../../widgets/search/custom_search_bar.dart';
+import '../whatsapp/whatsapp_entries.dart';
 
 enum MessageFilter {
   all,
@@ -193,18 +195,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       _loading = true;
       _error = false;
     });
-    final provider = threadProvider(widget.conversationId!);
+    final id = widget.conversationId!;
+    String? oldest() => ref.read(threadHistoryProvider(id))?.firstOrNull?.id;
     try {
-      final notifier = ref.read(provider.notifier);
-      final before = ref.read(provider).value;
-      await notifier.loadOlder();
+      final before = oldest();
+      await readOlderMessages(ref, id);
       if (!mounted) return;
-      final after = ref.read(provider).value;
-      _error =
-          notifier.hasMore &&
-          before is ThreadMessages &&
-          after is ThreadMessages &&
-          before.messages.firstOrNull?.id == after.messages.firstOrNull?.id;
+      _error = hasOlderMessages(ref, id) && oldest() == before;
     } catch (_) {
       _error = true;
     } finally {
@@ -238,6 +235,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         .where((e) => !tools.isHidden(e))
         .toList();
     if (id == null) _syncScope(owner, entries);
+    // The WhatsApp conversations are on the device already.
+    final whatsApp = id != null
+        ? const <ConversationListEntry>[]
+        : ref
+              .watch(whatsAppEntriesProvider)
+              .where((e) => !tools.isHidden(e))
+              .toList();
     final hits = <_Hit>[];
     final query = _query.toLowerCase().trim();
     void addMessages(
@@ -270,25 +274,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
 
     var more = false;
     if (id != null) {
-      final state = ref.watch(threadProvider(id)).value;
+      final messages = ref.watch(threadHistoryProvider(id));
       final marks = ref.watch(threadMarksProvider(id));
-      if (state is ThreadMessages) {
-        addMessages(id, '', state.messages, marks.stars);
-        more =
-            state.messages.isNotEmpty &&
-            ref.read(threadProvider(id).notifier).hasMore;
+      if (messages != null) {
+        addMessages(id, '', messages, marks.stars);
+        more = messages.isNotEmpty && hasOlderMessages(ref, id);
       }
     } else {
-      for (final e in entries) {
+      for (final e in entries.followedBy(whatsApp)) {
         final key = e.conversationId;
         if ((_filter == MessageFilter.all || _filter == MessageFilter.chats) &&
             _date == null &&
-            [
-              e.title,
-              e.preview,
-              e.orderNumber ?? '',
-              e.peerRoleLabel ?? '',
-            ].join(' ').toLowerCase().contains(query)) {
+            e.matches(query)) {
           hits.add((
             name: e.title,
             thread: key,
@@ -299,7 +296,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         if (_filter == MessageFilter.all && query.isEmpty && _date == null) {
           continue;
         }
-        if (_cached[key] case final messages?) {
+        final loaded = e.isWhatsApp
+            ? ref.watch(threadHistoryProvider(key))
+            : _cached[key];
+        if (loaded case final messages?) {
           addMessages(key, e.title, messages, const {});
         }
       }

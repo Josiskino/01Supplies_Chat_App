@@ -13,11 +13,10 @@ import 'inbox_avatar.dart';
 
 /// Where a conversation row is displayed.
 enum InboxDensity {
-  /// Phone list: larger avatar, two reserved preview lines.
+  /// Phone list: larger avatar.
   mobile,
 
-  /// Desktop workspace column: compact, one preview line, hover and
-  /// selection states.
+  /// Desktop workspace column: compact, hover and selection states.
   desktop,
 }
 
@@ -29,8 +28,8 @@ enum InboxDensity {
 /// - the support ownership pill, the preview, then the unread counter.
 ///
 /// Every row of a given density has the same height whatever its content: the
-/// preview area is reserved even when the text is short, and the ownership pill
-/// sits inline rather than on a line of its own. A realtime refresh that claims
+/// preview is a single line, centred with the name on the avatar, and the
+/// ownership pill sits inline rather than on a line of its own. A realtime refresh that claims
 /// a request or shortens a preview therefore never moves the rows below it.
 class InboxConversationTile extends StatefulWidget {
   const InboxConversationTile({
@@ -94,6 +93,8 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
     final draft = widget.draft.trim().replaceAll(RegExp(r'\s+'), ' ');
 
     final base = theme.textTheme.bodyMedium ?? const TextStyle();
+    final nameHeight = _isDesktop ? 18.0 : 21.0;
+    final gap = _isDesktop ? 2.0 : 3.0;
     final nameStyle = base
         .merge(
           widget.appleTypography
@@ -102,7 +103,7 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
         )
         .copyWith(
           fontSize: _isDesktop ? 13.5 : 16,
-          height: _isDesktop ? 18 / 13.5 : 21 / 16,
+          height: nameHeight / (_isDesktop ? 13.5 : 16),
           fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w600,
           color: theme.colorScheme.onSurface,
           letterSpacing: _isDesktop ? 0 : -0.2,
@@ -136,13 +137,12 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
             ),
     );
 
-    final previewLines = _isDesktop ? 1 : 2;
     // Reserved height of the preview area. It also covers the unread
-    // counter, which is taller than one desktop preview line: without this,
+    // counter, which is taller than a desktop preview line: without this,
     // a message arriving on a desktop row would grow it by a pixel and push
     // every row below.
     final previewAreaHeight = math.max(
-      scaler.scale(previewLineHeight) * previewLines,
+      scaler.scale(previewLineHeight),
       DesignTokens.inboxUnreadBadge + 1,
     );
     final background = _background(theme, isDark);
@@ -158,6 +158,7 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
         _tappableAvatar(
           InboxAvatar(
             name: data.name,
+            whatsapp: data.whatsapp,
             avatarUrl: data.avatarUrl,
             role: data.peerRole,
             size: _isDesktop
@@ -173,158 +174,173 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
         ),
         SizedBox(width: _isDesktop ? 10 : DesignTokens.spaceM),
         Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Expanded(
-                    child: ConversationTitle(
-                      name: data.name,
-                      nameStyle: nameStyle,
-                    ),
-                  ),
-                  const SizedBox(width: DesignTokens.spaceS),
-                  if (widget.isMuted) ...[
-                    Icon(
-                      CupertinoIcons.bell_slash_fill,
-                      size: _isDesktop ? 12 : 14,
-                      color: DesignTokens.getTextColorWithOpacity(
-                        context,
-                        DesignTokens.inboxMutedOpacity,
-                      ),
-                      semanticLabel: LocalizationHelper.of(
-                        context,
-                      ).inboxToolsMuted,
-                    ),
-                    const SizedBox(width: DesignTokens.spaceXs),
-                  ],
-                  if (widget.isPinned) ...[
-                    Icon(
-                      CupertinoIcons.pin_fill,
-                      size: _isDesktop ? 12 : 14,
-                      color: DesignTokens.getTextColorWithOpacity(
-                        context,
-                        DesignTokens.inboxMutedOpacity,
-                      ),
-                      semanticLabel: LocalizationHelper.of(
-                        context,
-                      ).inboxPinnedConversation,
-                    ),
-                    const SizedBox(width: DesignTokens.spaceXs),
-                  ],
-                  Text(data.timeLabel, style: timeStyle, maxLines: 1),
-                  if (widget.showChevron) ...[
-                    const SizedBox(width: 2),
-                    Icon(
-                      CupertinoIcons.chevron_right,
-                      size: 12,
-                      color: DesignTokens.getTextColorWithOpacity(
-                        context,
-                        0.25,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: scaler.scale(nameHeight) + gap + previewAreaHeight,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Expanded(
+                      child: ConversationTitle(
+                        name: data.name,
+                        nameStyle: nameStyle,
                       ),
                     ),
-                  ],
-                ],
-              ),
-              SizedBox(height: _isDesktop ? 2 : 1),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    // Reserved height: short previews keep the row height.
-                    child: SizedBox(
-                      height: previewAreaHeight,
-                      child: Text.rich(
-                        TextSpan(
-                          children: [
-                            if (data.ticketState != InboxTicketState.none)
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    end: 6,
-                                  ),
-                                  child: InboxTicketPill(
-                                    state: data.ticketState,
-                                    assigneeName: data.assigneeName,
-                                    compact: _isDesktop,
-                                  ),
-                                ),
-                              ),
-                            if (data.isMissedCall &&
-                                !widget.typing &&
-                                draft.isEmpty)
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    end: 4,
-                                  ),
-                                  child: Icon(
-                                    Iconsax.call_slash,
-                                    size: _isDesktop ? 12 : 14,
-                                    color: theme.colorScheme.error,
-                                  ),
-                                ),
-                              ),
-                            if (widget.typing)
-                              TextSpan(
-                                text: LocalizationHelper.of(
-                                  context,
-                                ).inboxToolsTyping,
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              )
-                            else if (draft.isNotEmpty) ...[
-                              TextSpan(
-                                text: LocalizationHelper.of(
-                                  context,
-                                ).inboxToolsDraft,
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              TextSpan(text: ' · $draft'),
-                            ] else
-                              TextSpan(text: data.preview),
-                          ],
+                    const SizedBox(width: DesignTokens.spaceS),
+                    if (widget.isMuted) ...[
+                      Icon(
+                        CupertinoIcons.bell_slash_fill,
+                        size: _isDesktop ? 12 : 14,
+                        color: DesignTokens.getTextColorWithOpacity(
+                          context,
+                          DesignTokens.inboxMutedOpacity,
                         ),
-                        maxLines: previewLines,
-                        overflow: TextOverflow.ellipsis,
-                        style: previewStyle,
-                      ),
-                    ),
-                  ),
-                  if (data.unreadCount > 0) ...[
-                    const SizedBox(width: DesignTokens.spaceS),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 1),
-                      child: InboxUnreadBadge(count: data.unreadCount),
-                    ),
-                  ] else if (widget.isManuallyUnread) ...[
-                    const SizedBox(width: DesignTokens.spaceS),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Icon(
-                        Icons.circle,
-                        size: 11,
-                        color: theme.colorScheme.primary,
                         semanticLabel: LocalizationHelper.of(
                           context,
-                        ).inboxToolsUnread,
+                        ).inboxToolsMuted,
+                      ),
+                      const SizedBox(width: DesignTokens.spaceXs),
+                    ],
+                    if (widget.isPinned) ...[
+                      Icon(
+                        CupertinoIcons.pin_fill,
+                        size: _isDesktop ? 12 : 14,
+                        color: DesignTokens.getTextColorWithOpacity(
+                          context,
+                          DesignTokens.inboxMutedOpacity,
+                        ),
+                        semanticLabel: LocalizationHelper.of(
+                          context,
+                        ).inboxPinnedConversation,
+                      ),
+                      const SizedBox(width: DesignTokens.spaceXs),
+                    ],
+                    Text(data.timeLabel, style: timeStyle, maxLines: 1),
+                    if (widget.showChevron) ...[
+                      const SizedBox(width: 2),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 12,
+                        color: DesignTokens.getTextColorWithOpacity(
+                          context,
+                          0.25,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                SizedBox(height: gap),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      // Never taller than what is reserved for it.
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: previewAreaHeight,
+                        ),
+                        child: Text.rich(
+                          TextSpan(
+                            children: [
+                              if (data.ticketState != InboxTicketState.none)
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      end: 6,
+                                    ),
+                                    child: InboxTicketPill(
+                                      state: data.ticketState,
+                                      assigneeName: data.assigneeName,
+                                      compact: _isDesktop,
+                                    ),
+                                  ),
+                                ),
+                              if (data.isMissedCall &&
+                                  !widget.typing &&
+                                  draft.isEmpty)
+                                WidgetSpan(
+                                  alignment: PlaceholderAlignment.middle,
+                                  child: Padding(
+                                    padding: const EdgeInsetsDirectional.only(
+                                      end: 4,
+                                    ),
+                                    child: Icon(
+                                      Iconsax.call_slash,
+                                      size: _isDesktop ? 12 : 14,
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
+                                ),
+                              if (widget.typing)
+                                // Words here, the moving dots are in the thread.
+                                TextSpan(
+                                  text: LocalizationHelper.of(
+                                    context,
+                                  ).chatTypingLabel,
+                                  style: TextStyle(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              else if (draft.isNotEmpty) ...[
+                                TextSpan(
+                                  text: LocalizationHelper.of(
+                                    context,
+                                  ).inboxToolsDraft,
+                                  style: TextStyle(
+                                    color: theme.colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                TextSpan(text: ' · $draft'),
+                              ] else
+                                // A line break in the message is a space here.
+                                TextSpan(
+                                  text: data.preview.replaceAll(
+                                    RegExp(r'\s+'),
+                                    ' ',
+                                  ),
+                                ),
+                            ],
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: previewStyle,
+                        ),
                       ),
                     ),
+                    if (data.unreadCount > 0) ...[
+                      const SizedBox(width: DesignTokens.spaceS),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: InboxUnreadBadge(count: data.unreadCount),
+                      ),
+                    ] else if (widget.isManuallyUnread) ...[
+                      const SizedBox(width: DesignTokens.spaceS),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Icon(
+                          Icons.circle,
+                          size: 11,
+                          color: theme.colorScheme.primary,
+                          semanticLabel: LocalizationHelper.of(
+                            context,
+                          ).inboxToolsUnread,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            ],
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -375,7 +391,7 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
         child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: DesignTokens.spaceL,
-            vertical: DesignTokens.spaceS,
+            vertical: DesignTokens.spaceM,
           ),
           child: content,
         ),

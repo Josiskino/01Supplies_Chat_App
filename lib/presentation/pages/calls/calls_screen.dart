@@ -13,9 +13,15 @@ import '../../../core/constants/app_ui_route.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../core/utils/refresh_gate.dart';
 import '../../../core/platform/platform_ui_provider.dart';
+import '../../../core/whatsapp/whatsapp_calls.dart';
+import '../../../core/whatsapp/whatsapp_repository.dart';
+import '../../../core/whatsapp/whatsapp_store.dart';
 import '../../widgets/common/empty_state_widget.dart';
 import '../../widgets/common/platform_page.dart';
 import '../../widgets/common/platform_refresh.dart';
+import '../whatsapp/whatsapp_call_screen.dart';
+import '../whatsapp/whatsapp_inbox.dart';
+import '../whatsapp/whatsapp_message_view.dart' show whatsAppDate;
 import 'call_copy.dart';
 import 'widgets/agent_call_widgets.dart';
 import 'widgets/call_history_row.dart';
@@ -67,14 +73,14 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
       _markedViewed = false;
       return;
     }
-    if (_markedViewed || _markScheduled || !calls.historyLoaded) return;
+    if (_markedViewed || _markScheduled || !_loaded(calls)) return;
     _markScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _markScheduled = false;
       if (!mounted ||
           !_visible ||
           _markedViewed ||
-          !ref.read(agentCallsProvider).historyLoaded) {
+          !_loaded(ref.read(agentCallsProvider))) {
         return;
       }
       _markedViewed = true;
@@ -82,13 +88,23 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
     });
   }
 
+  /// Without support calls, the WhatsApp ones are the whole history.
+  bool _loaded(AgentCallsSnapshot calls) =>
+      calls.historyLoaded ||
+      !ref.read(supportCallsEnabledProvider) ||
+      !calls.callsEnabled;
+
   bool _missedOnly = false;
   final _refreshGate = RefreshGate();
 
   /// The controller logs and swallows history failures itself; the list
   /// simply keeps its previous rows.
   Future<void> _refreshHistory() => _refreshGate.run(
-    () => ref.read(supportCallControllerProvider.notifier).refreshHistory(),
+    () => Future.wait([
+      if (ref.read(supportCallsEnabledProvider))
+        ref.read(supportCallControllerProvider.notifier).refreshHistory(),
+      ?ref.read(whatsAppRepositoryProvider)?.refresh(),
+    ]),
   );
 
   @override
@@ -112,21 +128,69 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
     unawaited(router.push(AppUiRoute.call));
   }
 
+  void _older() {
+    final repository = ref.read(whatsAppRepositoryProvider);
+    if (repository?.hasMoreCalls == true) unawaited(repository!.moreCalls());
+  }
+
+  Widget _whatsAppRow(
+    WhatsAppRow call, {
+    required bool isApple,
+    required bool canCallBack,
+  }) {
+    final thread = call['conversation_id'] as String?;
+    final repository = ref.read(whatsAppRepositoryProvider);
+    final name = WhatsAppCallHistoryRow.nameOf(call);
+    return WhatsAppCallHistoryRow(
+      key: ValueKey('whatsapp-${call['id']}'),
+      call: call,
+      appleTypography: isApple,
+      reserveCallbackSlot: canCallBack,
+      onOpenConversation: thread == null
+          ? null
+          : () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => WhatsAppThread(thread: thread, name: name),
+              ),
+            ),
+      onCallback:
+          canCallBack &&
+              thread != null &&
+              repository != null &&
+              repository.allows('send')
+          ? () => startWhatsAppCall(context, ref, repository, thread, name)
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = LocalizationHelper.of(context);
     final enabled = ref.watch(supportCallsEnabledProvider);
     final calls = ref.watch(agentCallsProvider);
     final available = enabled && calls.callsEnabled;
-    if (available) _markVisibleHistory(calls);
+    // Support calls and WhatsApp calls make one history, by date.
+    final whatsApp = ref.watch(whatsAppCallsProvider);
+    final hasHistory = available || whatsApp.isNotEmpty;
+    if (hasHistory) _markVisibleHistory(calls);
     final entries =
-        calls.history
-            .where(
-              (call) =>
-                  !_missedOnly || supportCallMissedFor(call, calls.identity),
-            )
-            .toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        <({DateTime at, SupportCall? support, WhatsAppRow? whatsApp})>[
+          if (available)
+            for (final call in calls.history)
+              if (!_missedOnly || supportCallMissedFor(call, calls.identity))
+                (at: call.createdAt, support: call, whatsApp: null),
+          for (final call in whatsApp)
+            if (!_missedOnly || WhatsAppRepository.isMissedCall(call))
+              (
+                at: whatsAppDate(call['at']) ?? DateTime.now(),
+                support: null,
+                whatsApp: call,
+              ),
+        ]..sort((a, b) => b.at.compareTo(a.at));
+    // The WhatsApp history comes by pages: the next one is read as soon as the
+    // list shows days it does not cover yet.
+    final covered = whatsAppDate(whatsApp.lastOrNull?['at']);
+    if (entries.isEmpty) _older();
     final canCallBack = !calls.inCall && calls.active?.isActive != true;
     final isApple = ref.watch(platformUiProvider).platform.isApple;
     return PlatformPage(
@@ -177,7 +241,7 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
               ),
             ),
           Expanded(
-            child: !available
+            child: !hasHistory
                 ? EmptyStateWidget(
                     icon: Iconsax.call,
                     title: l10n.callsUnavailableTitle,
@@ -222,7 +286,20 @@ class _CallsScreenState extends ConsumerState<CallsScreen>
                               ),
                             ),
                             itemBuilder: (context, index) {
-                              final call = entries[index];
+                              final entry = entries[index];
+                              if (index == entries.length - 1 ||
+                                  covered != null &&
+                                      entry.at.isBefore(covered)) {
+                                _older();
+                              }
+                              if (entry.whatsApp case final call?) {
+                                return _whatsAppRow(
+                                  call,
+                                  isApple: isApple,
+                                  canCallBack: canCallBack,
+                                );
+                              }
+                              final call = entry.support!;
                               final role = SupportCallHistoryRow.roleOf(
                                 call.caller.role,
                               );

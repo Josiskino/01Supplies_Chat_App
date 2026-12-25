@@ -1,3 +1,4 @@
+import '../../presentation/pages/whatsapp/whatsapp_inbox.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -149,7 +150,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppUiRoute.conversationDetail,
         builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
           final extra = state.extra as Map<String, dynamic>?;
+          if (id.startsWith('wa:')) {
+            return _ProtectedContent(
+              child: WhatsAppThread(
+                thread: id.substring(3),
+                name: extra?['contactName'] as String?,
+                messageId: extra?['messageId'] as String?,
+              ),
+            );
+          }
           return _ProtectedContent(
             child: ConversationDetailScreen(
               conversationId: state.pathParameters['id'] ?? '',

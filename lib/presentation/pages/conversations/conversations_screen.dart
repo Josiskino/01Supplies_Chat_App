@@ -19,7 +19,9 @@ import '../../../core/providers/messaging/support_provider.dart';
 import '../../../core/providers/realtime/realtime_provider.dart';
 import '../../../core/utils/chat_date_formatter.dart';
 import '../../../core/utils/localization_helper.dart';
+import '../../../core/services/wattisend_session.dart';
 import '../../../core/utils/refresh_gate.dart';
+import '../../../core/whatsapp/whatsapp_repository.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../shared/models/conversation_view_data.dart';
 import '../../widgets/common/empty_state_widget.dart';
@@ -30,6 +32,10 @@ import '../../widgets/inbox/conversation_pin.dart';
 import '../../widgets/search/custom_search_bar.dart';
 import '../call/widgets/support_callback_button.dart';
 import '../conversation_detail/contact_info_screen.dart';
+import '../whatsapp/whatsapp_call_screen.dart';
+import '../whatsapp/whatsapp_contact_screen.dart';
+import '../whatsapp/whatsapp_entries.dart';
+import '../whatsapp/whatsapp_inbox.dart';
 import 'widgets/conversation_row.dart';
 import 'widgets/inbox_filters.dart';
 import 'widgets/inbox_kind_tabs.dart';
@@ -42,7 +48,11 @@ import 'widgets/pinned_strip_header.dart';
 ///
 /// Shortcuts follow the current tab and search results.
 class ConversationsScreen extends ConsumerStatefulWidget {
-  const ConversationsScreen({super.key});
+  const ConversationsScreen({super.key, this.whatsAppOnly = false});
+
+  /// Only the WhatsApp conversations, without the tabs: the desktop workspace
+  /// has its own list for the others.
+  final bool whatsAppOnly;
 
   @override
   ConsumerState<ConversationsScreen> createState() =>
@@ -51,6 +61,7 @@ class ConversationsScreen extends ConsumerStatefulWidget {
 
 class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     with RestorationMixin {
+  bool _whatsapp = true;
   bool _isEditing = false;
   final _selected = <String>{};
   InboxFilter _filter = InboxFilter.all;
@@ -87,6 +98,11 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
   /// Pull-to-refresh: reloads the inbox from the API through the queue's own
   /// refresh, and reports a failure even when the previous list was kept.
   Future<void> _refresh() => _refreshGate.run(() async {
+    if (_whatsAppShown) {
+      final repository = ref.read(whatsAppRepositoryProvider);
+      // A lost connection shows on its own line.
+      return repository?.refresh();
+    }
     bool fresh;
     try {
       fresh = await ref.read(supportQueueProvider.notifier).refresh();
@@ -103,6 +119,34 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
           isError: true,
         );
   });
+
+  /// WhatsApp stays offered while the connection is down: what is on the
+  /// device can be read.
+  bool get _whatsAppAvailable {
+    final access = ref.read(whatsAppAccessProvider);
+    final session = ref.read(wattisendSessionProvider);
+    return session != null &&
+        (access.value == true ||
+            access.isLoading ||
+            access.hasError ||
+            session.temporarilyUnavailable);
+  }
+
+  bool get _whatsAppShown =>
+      widget.whatsAppOnly || (_whatsapp && _whatsAppAvailable);
+
+  bool _loadingMore = false;
+
+  /// The following WhatsApp conversations, as the reader nears the end.
+  Future<void> _more(WhatsAppRepository repository) async {
+    if (_loadingMore || !repository.hasMore || repository.offline) return;
+    _loadingMore = true;
+    try {
+      await repository.more();
+    } finally {
+      _loadingMore = false;
+    }
+  }
 
   void _openConversation(ConversationListItemData conversation) {
     _tools.clearReminder(conversation.id);
@@ -125,32 +169,54 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
       roleLabel: entry.peerRoleLabel,
       heroTag: 'inbox-avatar:${conversation.id}',
       onMessage: () => _openConversation(conversation),
-      onCall:
-          supportCallbackAvailableNow(
-            ref,
-            eligible:
-                (entry.isSupport || entry.ticketId != null) &&
-                entry.peerRole?.canBeCalledBySupport == true,
-          )
+      onCall: entry.isWhatsApp
+          ? _whatsAppCall(conversation)
+          : supportCallbackAvailableNow(
+              ref,
+              eligible:
+                  (entry.isSupport || entry.ticketId != null) &&
+                  entry.peerRole?.canBeCalledBySupport == true,
+            )
           ? () => startSupportCallback(context, ref, conversation.id)
           : null,
       onInfo: () => _showContact(conversation, entry),
     );
   }
 
+  VoidCallback? _whatsAppCall(ConversationListItemData conversation) {
+    final repository = ref.read(whatsAppRepositoryProvider);
+    if (repository == null || !repository.allows('send')) return null;
+    return () => startWhatsAppCall(
+      context,
+      ref,
+      repository,
+      _whatsAppId(conversation.id),
+      conversation.name,
+    );
+  }
+
+  static String _whatsAppId(String id) =>
+      id.substring(ConversationListEntry.whatsAppPrefix.length);
+
   Future<void> _showContact(
     ConversationListItemData conversation,
     ConversationListEntry entry,
   ) async {
-    final outcome = await context.push<ContactInfoOutcome>(
-      AppUiRoute.contactInfo,
-      extra: ContactInfoArgs(
-        conversationId: conversation.id,
-        name: conversation.name,
-        entry: entry,
-        allowReminders: ref.read(platformUiProvider).platform.isMobile,
-      ),
-    );
+    final outcome = entry.isWhatsApp
+        ? await showWhatsAppContact(
+            context,
+            _whatsAppId(conversation.id),
+            conversation.name,
+          )
+        : await context.push<ContactInfoOutcome>(
+            AppUiRoute.contactInfo,
+            extra: ContactInfoArgs(
+              conversationId: conversation.id,
+              name: conversation.name,
+              entry: entry,
+              allowReminders: ref.read(platformUiProvider).platform.isMobile,
+            ),
+          );
     if (!mounted || outcome == null) return;
     // Searching and jumping happen in the thread: open it, at the message
     // chosen if there is one.
@@ -244,7 +310,18 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
   void _changeRead(List<ConversationListEntry> entries, bool read) {
     if (read) {
-      _apply(_tools.markRead(entries), reading: true);
+      final repository = ref.read(whatsAppRepositoryProvider);
+      final (whatsApp, chat) = (
+        entries.where((e) => e.isWhatsApp).map((e) => e.conversationId),
+        entries.where((e) => !e.isWhatsApp),
+      );
+      if (whatsApp.isNotEmpty) {
+        for (final id in whatsApp) {
+          repository?.seen(_whatsAppId(id));
+        }
+        _apply(_tools.setUnread(whatsApp, false));
+      }
+      if (chat.isNotEmpty) _apply(_tools.markRead(chat), reading: true);
     } else {
       _apply(_tools.setUnread(entries.map((e) => e.conversationId), true));
     }
@@ -368,16 +445,21 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final platformUi = ref.watch(platformUiProvider);
     final isAndroid = platformUi.platform == AppPlatform.android;
     final async = ref.watch(supportQueueProvider);
+    ref.watch(whatsAppAccessProvider);
+    ref.watch(wattisendSessionProvider);
+    // Keeps the WhatsApp conversations up to date behind the other tabs.
+    final repository = ref.watch(whatsAppRepositoryProvider);
+    final whatsApp = _whatsAppShown;
 
     // La file est la seule source : tant qu'elle n'a pas répondu, l'écran ne
     // peut rien afficher de vrai.
-    if (async.isLoading && !async.hasValue) {
+    if (!whatsApp && async.isLoading && !async.hasValue) {
       return PlatformPage(
         title: l10n.conversationsTitle,
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    if (async.hasError && !async.hasValue) {
+    if (!whatsApp && async.hasError && !async.hasValue) {
       return PlatformPage(
         title: l10n.conversationsTitle,
         body: PlatformRefreshScrollView(
@@ -399,14 +481,18 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final pinnedIds = ref.watch(pinnedConversationsProvider);
     final me = ref.watch(currentUserIdProvider);
     final tools = ref.watch(inboxToolsProvider);
-    final entries = async.value ?? const [];
+    final chatEntries = async.value ?? const <ConversationListEntry>[];
+    final whatsAppEntries = ref.watch(whatsAppEntriesProvider);
+    final entries = whatsApp ? whatsAppEntries : chatEntries;
     final visible = <String, ConversationListEntry>{};
-    bool tabUnread(bool support) => entries.any(
+    bool waiting(Iterable<ConversationListEntry> entries) => entries.any(
       (entry) =>
-          entry.isInSupportInbox == support &&
           !tools.isHidden(entry) &&
           !tools.archived.contains(entry.conversationId) &&
           tools.isUnread(entry),
+    );
+    bool tabUnread(bool support) => waiting(
+      chatEntries.where((entry) => entry.isInSupportInbox == support),
     );
     final needle = _query.trim().toLowerCase();
 
@@ -416,7 +502,8 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final unpinned = <ConversationListItemData>[];
     for (final entry in entries) {
       final id = entry.conversationId;
-      if (entry.isInSupportInbox != _supportSelected || tools.isHidden(entry)) {
+      if ((!whatsApp && entry.isInSupportInbox != _supportSelected) ||
+          tools.isHidden(entry)) {
         continue;
       }
       if (tools.archived.contains(id) != _archived) continue;
@@ -431,15 +518,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
           ref.watch(messageDraftProvider(id)).trim().isNotEmpty,
       };
       if (!matches) continue;
-      if (needle.isNotEmpty &&
-          ![
-            entry.title,
-            entry.preview,
-            entry.peerRoleLabel ?? '',
-            entry.orderNumber ?? '',
-          ].join(' ').toLowerCase().contains(needle)) {
-        continue;
-      }
+      if (!entry.matches(needle)) continue;
       visible[id] = entry;
       final conversation = ConversationListItemData.fromEntry(
         entry,
@@ -462,6 +541,37 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final pinnedFilter = _filter == InboxFilter.pinned;
     final colors = Theme.of(context).colorScheme;
 
+    final empty = conversations.isEmpty;
+    // WhatsApp comes in pages: a filter may keep nothing of the first ones.
+    if (whatsApp &&
+        repository != null &&
+        repository.hasMore &&
+        !repository.offline &&
+        filtering &&
+        conversations.length < 12) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_more(repository));
+      });
+    }
+
+    final tabs = InboxKindTabs(
+      supportSelected: _supportSelected,
+      whatsappSelected: whatsApp,
+      whatsappUnread: waiting(whatsAppEntries),
+      onWhatsApp: !_whatsAppAvailable
+          ? null
+          : () => setState(() {
+              _whatsapp = true;
+              _filter = InboxFilter.all;
+            }),
+      supportUnread: tabUnread(true),
+      directUnread: tabUnread(false),
+      onChanged: (value) => setState(() {
+        _whatsapp = false;
+        _supportSelected = value;
+        _filter = InboxFilter.all;
+      }),
+    );
     return PopScope(
       canPop: !_isEditing,
       onPopInvokedWithResult: (popped, _) {
@@ -470,6 +580,8 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
       child: platformUi.shell.buildPage(
         title: _isEditing
             ? l10n.inboxToolsSelection(selected.length)
+            : widget.whatsAppOnly
+            ? 'Wattisend'
             : l10n.conversationsTitle,
         leadingAction: !_isEditing
             ? null
@@ -501,193 +613,215 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
         // `CustomScrollView` et non `ListView` : la bande d'épinglés doit rester
         // accrochée en haut tout en se repliant, ce qu'un simple premier élément
         // de liste ne sait pas faire — il défile et disparaît.
-        body: PlatformRefreshScrollView(
-          onRefresh: _refresh,
-          restorationId: 'chat-inbox-scroll',
-          slivers: [
-            SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  if (_isEditing)
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: TextButton.icon(
-                        icon: Icon(
-                          selectingAll
-                              ? CupertinoIcons.minus_circle
-                              : CupertinoIcons.checkmark_circle,
-                        ),
-                        label: Text(
-                          selectingAll
-                              ? l10n.inboxToolsSelectNone
-                              : l10n.inboxToolsSelectAll,
-                        ),
-                        onPressed: visible.isEmpty
-                            ? null
-                            : () => setState(() {
-                                _selected.clear();
-                                if (!selectingAll) {
-                                  _selected.addAll(visible.keys);
-                                }
-                              }),
-                      ),
-                    )
-                  else ...[
-                    InboxKindTabs(
-                      supportSelected: _supportSelected,
-                      supportUnread: tabUnread(true),
-                      directUnread: tabUnread(false),
-                      onChanged: (value) => setState(() {
-                        _supportSelected = value;
-                        _filter = InboxFilter.all;
-                      }),
-                    ),
-                    CustomSearchBar(
-                      controller: _searchController,
-                      hintText: l10n.inboxSearchHint,
-                      onChanged: (value) => setState(() => _query = value),
-                    ),
-                    InboxFilters(
-                      support: _supportSelected,
-                      value: _filter,
-                      onChanged: _setFilter,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (conversations.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: filtering
-                    ? Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (pinnedFilter) ...[
-                              Icon(
-                                CupertinoIcons.pin,
-                                size: DesignTokens.iconXl,
-                                color: colors.onSurface.withValues(
-                                  alpha: DesignTokens.opacityMedium,
-                                ),
-                              ),
-                              const SizedBox(height: DesignTokens.spaceM),
-                            ],
-                            Text(
-                              pinnedFilter && needle.isEmpty
-                                  ? l10n.inboxPinnedEmpty
-                                  : l10n.inboxToolsNoResults,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(color: colors.onSurface),
-                            ),
-                            TextButton.icon(
-                              onPressed: _resetSearch,
-                              style: pinnedFilter
-                                  ? TextButton.styleFrom(
-                                      foregroundColor: colors.onSurface
-                                          .withValues(
-                                            alpha: DesignTokens.opacityHigh,
-                                          ),
-                                    )
-                                  : null,
-                              icon: pinnedFilter
-                                  ? const Icon(
-                                      CupertinoIcons.clear_circled,
-                                      size: DesignTokens.iconXs,
-                                    )
-                                  : null,
-                              label: Text(l10n.inboxToolsClearFilters),
-                            ),
-                          ],
+        body: NotificationListener<ScrollUpdateNotification>(
+          onNotification: (notification) {
+            if (whatsApp &&
+                repository != null &&
+                notification.metrics.axis == Axis.vertical &&
+                notification.metrics.extentAfter < 400) {
+              unawaited(_more(repository));
+            }
+            return false;
+          },
+          child: PlatformRefreshScrollView(
+            onRefresh: _refresh,
+            restorationId: 'chat-inbox-scroll',
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    if (_isEditing)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          icon: Icon(
+                            selectingAll
+                                ? CupertinoIcons.minus_circle
+                                : CupertinoIcons.checkmark_circle,
+                          ),
+                          label: Text(
+                            selectingAll
+                                ? l10n.inboxToolsSelectNone
+                                : l10n.inboxToolsSelectAll,
+                          ),
+                          onPressed: visible.isEmpty
+                              ? null
+                              : () => setState(() {
+                                  _selected.clear();
+                                  if (!selectingAll) {
+                                    _selected.addAll(visible.keys);
+                                  }
+                                }),
                         ),
                       )
-                    : EmptyStateWidget(
-                        icon: Iconsax.message,
-                        title: l10n.conversationsEmptyTitle,
-                        message: l10n.conversationsEmptyMessage,
+                    else ...[
+                      if (!widget.whatsAppOnly) tabs,
+                      CustomSearchBar(
+                        controller: _searchController,
+                        hintText: l10n.inboxSearchHint,
+                        onChanged: (value) => setState(() => _query = value),
                       ),
-              ),
-            if (pinned.isNotEmpty && !_isEditing)
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: PinnedStripHeader(
-                  conversations: pinned,
-                  onOpen: _openConversation,
-                  onLongPress: (conversation) => showConversationPinMenu(
-                    context,
-                    data: conversation,
-                    isPinned: true,
-                    onTogglePin: () => _togglePin(conversation),
-                  ),
-                  background: Theme.of(context).scaffoldBackgroundColor,
+                      InboxFilters(
+                        support: _supportSelected,
+                        whatsapp: whatsApp,
+                        value: _filter,
+                        onChanged: _setFilter,
+                      ),
+                      if (whatsApp &&
+                          repository != null &&
+                          repository.offline &&
+                          repository.hasContent)
+                        WhatsAppOfflineLine(onRetry: repository.retry),
+                    ],
+                  ],
                 ),
               ),
-            SliverPadding(
-              // Marge **interne** reprise du `MediaQuery` : la coquille y a
-              // annoncé la hauteur de la tab bar. Le dernier élément reste donc
-              // atteignable, tout en défilant sous le verre — c'est ce qui donne
-              // son effet à la barre.
-              padding: EdgeInsets.only(
-                bottom:
-                    MediaQuery.paddingOf(context).bottom + DesignTokens.spaceM,
-              ),
-              sliver: SliverList.separated(
-                itemCount: conversations.length,
-                separatorBuilder: (context, index) {
-                  // The separator starts under the text, not at the screen
-                  // edge: avatars then read as one column.
-                  return Divider(
-                    height: DesignTokens.borderWidthThin,
-                    thickness: DesignTokens.borderWidthThin,
-                    indent:
-                        DesignTokens.spaceL +
-                        DesignTokens.inboxAvatarMobile +
-                        DesignTokens.spaceM,
-                    endIndent: 0,
-                    color: DesignTokens.getBorderColor(
-                      Theme.of(context).brightness == Brightness.dark,
-                      opacity: 0.08,
-                    ),
-                  );
-                },
-                itemBuilder: (context, index) {
-                  final conversation = conversations[index];
-                  final id = conversation.id;
-                  final entry = visible[id]!;
-                  final muted = tools.muted.contains(id);
-                  return Consumer(
-                    key: ValueKey(id),
-                    builder: (context, ref, _) => ConversationRow(
+              if (empty && whatsApp && repository?.hasContent != true)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: repository == null || !repository.offline
+                      ? const Center(child: CircularProgressIndicator())
+                      : WhatsAppUnavailable(onRetry: repository.retry),
+                )
+              else if (empty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: filtering
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (pinnedFilter) ...[
+                                Icon(
+                                  CupertinoIcons.pin,
+                                  size: DesignTokens.iconXl,
+                                  color: colors.onSurface.withValues(
+                                    alpha: DesignTokens.opacityMedium,
+                                  ),
+                                ),
+                                const SizedBox(height: DesignTokens.spaceM),
+                              ],
+                              Text(
+                                pinnedFilter && needle.isEmpty
+                                    ? l10n.inboxPinnedEmpty
+                                    : l10n.inboxToolsNoResults,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: colors.onSurface),
+                              ),
+                              TextButton.icon(
+                                onPressed: _resetSearch,
+                                style: pinnedFilter
+                                    ? TextButton.styleFrom(
+                                        foregroundColor: colors.onSurface
+                                            .withValues(
+                                              alpha: DesignTokens.opacityHigh,
+                                            ),
+                                      )
+                                    : null,
+                                icon: pinnedFilter
+                                    ? const Icon(
+                                        CupertinoIcons.clear_circled,
+                                        size: DesignTokens.iconXs,
+                                      )
+                                    : null,
+                                label: Text(l10n.inboxToolsClearFilters),
+                              ),
+                            ],
+                          ),
+                        )
+                      : EmptyStateWidget(
+                          icon: Iconsax.message,
+                          title: l10n.conversationsEmptyTitle,
+                          message: whatsApp
+                              ? 'Les conversations WhatsApp qui vous sont attribuées apparaîtront ici.'
+                              : l10n.conversationsEmptyMessage,
+                        ),
+                ),
+              if (pinned.isNotEmpty && !_isEditing)
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: PinnedStripHeader(
+                    conversations: pinned,
+                    onOpen: _openConversation,
+                    onLongPress: (conversation) => showConversationPinMenu(
+                      context,
                       data: conversation,
-                      isPinned: pinnedIds.contains(id),
-                      isArchived: _archived,
-                      isMuted: muted,
-                      isManuallyUnread: tools.unread.contains(id),
-                      selecting: _isEditing,
-                      selected: _selected.contains(id),
-                      draft: ref.watch(messageDraftProvider(id)),
-                      typing:
-                          ref
-                              .watch(typingUsersProvider(id))
-                              .value
-                              ?.isNotEmpty ??
-                          false,
-                      onSelect: () => _select(id),
+                      isPinned: true,
                       onTogglePin: () => _togglePin(conversation),
-                      onToggleMute: () => _apply(_tools.setMuted([id], !muted)),
-                      onTap: () => _openConversation(conversation),
-                      onAvatar: () => _showAvatar(conversation, entry),
-                      onMarkRead: () =>
-                          _changeRead([entry], tools.isUnread(entry)),
-                      onArchive: () => _setArchived([id], !_archived),
-                      onDelete: () => _remove([entry]),
                     ),
-                  );
-                },
+                    background: Theme.of(context).scaffoldBackgroundColor,
+                  ),
+                ),
+              SliverPadding(
+                // Marge **interne** reprise du `MediaQuery` : la coquille y a
+                // annoncé la hauteur de la tab bar. Le dernier élément reste donc
+                // atteignable, tout en défilant sous le verre — c'est ce qui donne
+                // son effet à la barre.
+                padding: EdgeInsets.only(
+                  bottom:
+                      MediaQuery.paddingOf(context).bottom +
+                      DesignTokens.spaceM,
+                ),
+                sliver: SliverList.separated(
+                  itemCount: conversations.length,
+                  separatorBuilder: (context, index) {
+                    // The separator starts under the text, not at the screen
+                    // edge: avatars then read as one column.
+                    return Divider(
+                      height: DesignTokens.borderWidthThin,
+                      thickness: DesignTokens.borderWidthThin,
+                      indent:
+                          DesignTokens.spaceL +
+                          DesignTokens.inboxAvatarMobile +
+                          DesignTokens.spaceM,
+                      endIndent: 0,
+                      color: DesignTokens.getBorderColor(
+                        Theme.of(context).brightness == Brightness.dark,
+                        opacity: 0.08,
+                      ),
+                    );
+                  },
+                  itemBuilder: (context, index) {
+                    final conversation = conversations[index];
+                    final id = conversation.id;
+                    final entry = visible[id]!;
+                    final muted = tools.muted.contains(id);
+                    return Consumer(
+                      key: ValueKey(id),
+                      builder: (context, ref, _) => ConversationRow(
+                        data: conversation,
+                        isPinned: pinnedIds.contains(id),
+                        isArchived: _archived,
+                        isMuted: muted,
+                        isManuallyUnread: tools.unread.contains(id),
+                        selecting: _isEditing,
+                        selected: _selected.contains(id),
+                        draft: ref.watch(messageDraftProvider(id)),
+                        // WhatsApp does not tell when a customer is typing.
+                        typing:
+                            !entry.isWhatsApp &&
+                            (ref
+                                    .watch(typingUsersProvider(id))
+                                    .value
+                                    ?.isNotEmpty ??
+                                false),
+                        onSelect: () => _select(id),
+                        onTogglePin: () => _togglePin(conversation),
+                        onToggleMute: () =>
+                            _apply(_tools.setMuted([id], !muted)),
+                        onTap: () => _openConversation(conversation),
+                        onAvatar: () => _showAvatar(conversation, entry),
+                        onMarkRead: () =>
+                            _changeRead([entry], tools.isUnread(entry)),
+                        onArchive: () => _setArchived([id], !_archived),
+                        onDelete: () => _remove([entry]),
+                      ),
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
