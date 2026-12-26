@@ -8,6 +8,7 @@ import '../../../config/theme/apple_type.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/providers/auth/auth_provider.dart';
 import '../../../core/providers/media/received_photo_saver.dart';
+import '../../../core/providers/messaging/discussion_sounds_provider.dart';
 import '../../../domain/entity/auth/user_entity.dart';
 import '../../../config/theme/theme.dart';
 import '../../../core/platform/platform_ui_provider.dart';
@@ -111,6 +112,19 @@ class SettingsScreen extends ConsumerWidget {
                     .watch(platformUiProvider)
                     .controls
                     .switchToggle(value: true, onChanged: (_) {}),
+              ),
+              SettingsRow(
+                icon: Iconsax.volume_high,
+                title: l10n.settingsDiscussionSounds,
+                trailing: ref
+                    .watch(platformUiProvider)
+                    .controls
+                    .switchToggle(
+                      value: ref.watch(discussionSoundsProvider),
+                      onChanged: (value) => ref
+                          .read(discussionSoundsProvider.notifier)
+                          .set(value),
+                    ),
               ),
               // Desktop has no photo library to save into.
               if (ref.watch(platformUiProvider).platform.isMobile)

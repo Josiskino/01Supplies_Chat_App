@@ -466,7 +466,7 @@ void main() {
       await updates.changes.close();
     },
   );
-  testWidgets('WhatsApp opens as first inbox tab and filters its own rows', (
+  testWidgets('WhatsApp conversations join the inbox and follow its search', (
     tester,
   ) async {
     final client = FakeClient();
@@ -497,15 +497,6 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await tester.pumpWidget(whatsAppHost(scope, const ConversationsScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Support'));
-    await tester.pumpAndSettle();
-    expect(find.byType(InboxConversationTile), findsNothing);
-    expect(
-      tester.getCenter(find.text('Wattisend')).dx,
-      lessThan(tester.getCenter(find.text('Support')).dx),
-    );
-    await tester.tap(find.text('Wattisend'));
-    await tester.pumpAndSettle();
     expect(find.byType(InboxConversationTile), findsOneWidget);
     expect(client.identities, 1);
     expect(client.requests.map((r) => r.uri.pathSegments.last), [
@@ -529,9 +520,6 @@ void main() {
     await tester.enterText(find.byType(TextField), 'afi');
     await tester.pumpAndSettle();
     expect(find.text('Afi'), findsOneWidget);
-    await tester.tap(find.text('Direct'));
-    await tester.pumpAndSettle();
-    expect(find.byType(InboxConversationTile), findsNothing);
   });
   for (final role in [UserRole.delivery, UserRole.support]) {
     testWidgets('hide WhatsApp when access is denied for ${role.name}', (

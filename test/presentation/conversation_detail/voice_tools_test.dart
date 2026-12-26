@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/services/audio_playback_service.dart';
 import 'package:supplies_chat_app/core/services/audio_recording_service.dart';
+import 'package:supplies_chat_app/core/services/chat_sounds.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/voice_capture_gesture.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/voice_note_bubble.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/voice_playback_host.dart';
@@ -14,6 +15,7 @@ import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets
 import 'package:supplies_chat_app/presentation/shared/models/conversation_view_data.dart';
 
 import '../../core/services/audio_recording_service_test.dart' show FakeCapture;
+import '../../helpers/recorded_sounds.dart';
 import 'voice_note_playback_test.dart' show FakePlayback;
 
 class _Capture extends FakeCapture implements PausableVoiceCapture {
@@ -158,6 +160,33 @@ void main() {
     expect(sent, isTrue);
   });
 
+  testWidgets('the microphone sounds before recording, and when thrown away', (
+    tester,
+  ) async {
+    final sounds = recordSounds();
+    final gesture = VoiceCaptureGesture();
+    addTearDown(gesture.dispose);
+    final device = _Capture();
+    await tester.pumpWidget(
+      _host(
+        VoiceRecorderBar(
+          gesture: gesture,
+          sessionFactory: () => _session(device),
+          onCancel: () {},
+          onSend: (_, _) {},
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(sounds, [ChatSound.recordStart]);
+    expect(device.starts, 0, reason: 'the sound is not recorded');
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(device.starts, 1);
+    gesture.value = VoiceHoldState.cancelled;
+    await tester.pump();
+    expect(sounds, [ChatSound.recordStart, ChatSound.recordCancel]);
+  });
+
   testWidgets('pause, resume, finalize for preview and only send explicitly', (
     tester,
   ) async {
@@ -230,6 +259,7 @@ void main() {
   testWidgets(
     'plays consecutive notes, keeps transport outside the chat and ends on account change',
     (tester) async {
+      final sounds = recordSounds();
       final players = [_Player(), _Player()];
       final messages = [
         for (final id in ['1', '2'])
@@ -283,6 +313,7 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(players.last.plays, 1);
+      expect(sounds, isEmpty, reason: 'another note follows');
       await render('me', inside: false);
       expect(players.last.disposed, isFalse);
       expect(find.byKey(const ValueKey('voice-mini-player')), findsOneWidget);
@@ -291,6 +322,13 @@ void main() {
       await tester.tap(find.byIcon(CupertinoIcons.play_fill));
       await tester.pump();
       expect(players.last.plays, 2);
+      players.last.completions.add(null);
+      await tester.pump();
+      expect(sounds, [ChatSound.voiceEnd]);
+      await render('me');
+      await tester.tap(find.byIcon(CupertinoIcons.play_fill).last);
+      await tester.pump();
+      await render('me', inside: false);
       await render('other', inside: false);
       expect(find.byKey(const ValueKey('voice-mini-player')), findsNothing);
       expect(players.last.disposed, isTrue);

@@ -58,18 +58,61 @@ la conversation n'est pas affichée. Un message modifié ou supprimé entre-temp
 part pas. Comme les autres envois en attente, ceux-ci sont perdus si l'app est
 fermée complètement avant la fin.
 
-## Onglet Wattisend (WhatsApp)
+## Une seule liste de discussions
 
-L'onglet s'appelle « Wattisend » ; « WhatsApp » reste le nom du canal du client
+Messages réunit les conversations Wattisend, support et directes dans une liste
+unique, de la plus récente à la plus ancienne, sans onglets. L'origine est écrite
+sur chaque ligne, devant l'heure. Recherche, filtres et épingles portent sur les
+trois.
+
+Wattisend envoie ses conversations par pages. Tant qu'il en reste, les autres
+conversations plus anciennes que la dernière reçue attendent la page suivante :
+sinon des lignes s'inséreraient au-dessus de ce que l'agent lit
+(`mergeInboxes`). Si une source ne répond pas, une ligne le dit et les autres
+restent lisibles.
+
+Sur ordinateur, « Discussions » réunit aussi les trois ; la barre latérale garde
+ses sections.
+
+## Sons des discussions
+
+| Son | Quand |
+|---|---|
+| `sent` | un message part (texte, photo, document, transfert, nouvel essai) |
+| `received` | un message du contact arrive dans la discussion ouverte |
+| `notice` | un message arrive ailleurs, avec le bandeau |
+| `record_start` | on appuie sur le micro ; l'enregistrement commence juste après, le son n'est donc pas dans la note |
+| `voice_sent` / `record_cancel` | la note vocale part / est abandonnée |
+| `voice_end` | une note vocale écoutée jusqu'au bout, si aucune autre ne suit |
+| `reaction` | une réaction est posée ou retirée |
+| `failed` | un message n'est pas parti |
+
+Tout passe par `ChatSounds.shared.play(...)`
+(`lib/core/services/chat_sounds.dart`). Rien ne sonne pendant un appel, app en
+arrière-plan, ni pour les messages arrivés pendant l'absence : la notification a
+déjà sonné. Plusieurs photos envoyées ensemble font un seul son. Le réglage
+« Sons des discussions » les coupe tous.
+
+Sur Android et iOS, ils sont joués en natif (`ChatSoundPlayer.kt`,
+`AppDelegate.swift`) comme sons d'interface : ils suivent le mode silencieux,
+n'arrêtent pas la musique et ne touchent pas à la session audio des
+enregistrements et des appels. Sur ordinateur, `audioplayers` les joue.
+
+Les fichiers de `assets/sounds` sont dessinés par `python3 tool/generate_sounds.py` :
+modifier le script, le relancer, et ne pas y copier les sons d'une autre app.
+
+## Conversations Wattisend (WhatsApp)
+
+L'app écrit « Wattisend » ; « WhatsApp » reste le nom du canal du client
 (fiche contact, appels, bouton « WhatsApp » d'un numéro).
 
-| Version | API Wattisend | Onglet |
+| Version | API Wattisend | Accès |
 |---|---|---|
 | development | `https://api-dev.wattisend.com` | ouvert (`--dart-define=WATTISEND_READ_ENABLED=false` le ferme) |
 | staging | — | fermé |
 | production | `https://api.wattisend.com` | ouvert (`--dart-define=WATTISEND_READ_ENABLED=false` le ferme) |
 
-Même ouvert, l'onglet n'apparaît que pour les comptes autorisés dans Wattisend.
+Même ouvert, ces conversations n'apparaissent que pour les comptes autorisés dans Wattisend.
 `POST /api/messaging/whatsapp/identity` doit répondre sur l'API 01Supplies du
 même environnement.
 

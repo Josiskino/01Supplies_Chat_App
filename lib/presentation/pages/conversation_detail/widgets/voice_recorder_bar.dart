@@ -10,6 +10,7 @@ import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/l10n/generated/app_localizations_fr.dart';
 import '../../../../core/services/audio_playback_service.dart';
 import '../../../../core/services/audio_recording_service.dart';
+import '../../../../core/services/chat_sounds.dart';
 import '../../../../core/utils/localization_helper.dart';
 import '../../../shared/models/conversation_view_data.dart';
 import 'voice_capture_gesture.dart';
@@ -74,6 +75,8 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
   Future<void> _startRecording() async {
     try {
       await VoicePlaybackCoordinator.shared.pauseActive();
+      if (!mounted || _ended) return;
+      await ChatSounds.shared.announceRecording();
       if (!mounted || _ended) return;
       // Permission dialogs can outlive the pointer. Never send on a stale up.
       if (!await _session.start() || !mounted || _ended) return;
@@ -169,6 +172,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     _ended = true;
     _setSampling(false);
     _discard();
+    ChatSounds.shared.play(ChatSound.recordCancel);
     widget.onCancel();
   }
 

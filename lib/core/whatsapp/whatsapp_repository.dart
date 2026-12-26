@@ -11,6 +11,7 @@ import '../../flavors.dart';
 import '../providers/auth/auth_provider.dart';
 import '../providers/realtime/push_provider.dart';
 import '../services/audio_recording_service.dart';
+import '../services/chat_sounds.dart';
 import '../services/wattisend_session.dart';
 import '../services/whatsapp_updates.dart';
 import '../utils/api_types.dart';
@@ -817,6 +818,7 @@ class WhatsAppRepository extends ChangeNotifier {
     snapshot.items = [row, ...snapshot.items];
     if (local != null) _progress[id] = ValueNotifier(0);
     _notify();
+    _announce(kind);
     _deliver(thread, row);
   }
 
@@ -838,8 +840,15 @@ class WhatsAppRepository extends ChangeNotifier {
     row['local'] = 'sending';
     if (row['media'] != null) _progress[message] ??= ValueNotifier(0);
     _notify();
+    _announce(row['type'] as String?);
     _deliver(thread, row);
   }
+
+  void _announce(String? kind) => ChatSounds.shared.play(switch (kind) {
+    'voice' => ChatSound.voiceSent,
+    'reaction' => ChatSound.reaction,
+    _ => ChatSound.sent,
+  });
 
   void discard(String thread, String message) {
     final row = _row(thread, message);
@@ -939,6 +948,7 @@ class WhatsAppRepository extends ChangeNotifier {
       final error = result as ApiError<ConnectJson>;
       final status = error.statusCode;
       row['local'] = 'failed';
+      ChatSounds.shared.play(ChatSound.failed);
       row['error'] = switch (status) {
         409 => 'Une réponse est en cours ou un autre agent a pris la main.',
         413 => 'Fichier trop volumineux pour WhatsApp.',

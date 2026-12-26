@@ -378,6 +378,8 @@
   "threadToolsMore": "More options",
   "threadToolsSaveFailed": "Could not save on this device.",
   "threadToolsAgent": "Assigned agent",
+  "inboxChatUnavailable": "Support and direct messages unavailable · Tap to retry",
+  "inboxWattisendOffline": "Wattisend offline · Tap to retry",
   "inboxSupportTab": "Support",
   "inboxDirectTab": "Direct",
   "inboxUnreadMessages": "Unread messages",
@@ -475,6 +477,7 @@
   "chatImageSave": "Download image",
   "chatImageRetry": "Download",
   "settingsAutoSavePhotos": "Save received photos",
+  "settingsDiscussionSounds": "Discussion sounds",
   "profilePhotoViewLabel": "View {name}'s profile photo",
   "@profilePhotoViewLabel": {
     "placeholders": {

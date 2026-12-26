@@ -2,7 +2,7 @@ name: supplies_chat_app
 description: "01Supplies Internal Chat — messagerie interne logistique (Android, iOS, Windows, macOS)"
 publish_to: "none"
 
-version: 1.2.0+36
+version: 1.2.1+40
 
 environment:
   sdk: ^3.10.3
@@ -168,5 +168,6 @@ flutter:
     - assets/icon/
     - assets/images/
     - assets/images/demo/
+    - assets/sounds/
     - assets/google_fonts/
     - shorebird.yaml

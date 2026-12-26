@@ -3,6 +3,7 @@ import UIKit
 import PushKit
 import CallKit
 import AVFAudio
+import AudioToolbox
 import Speech
 import WebRTC
 import Security
@@ -18,6 +19,7 @@ import UserNotifications
   private var supportRegistry: PKPushRegistry?
   private var supportChannel: FlutterMethodChannel?
   private let voiceTranscriber = LocalVoiceTranscriber()
+  private let chatSounds = ChatSoundPlayer()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -26,6 +28,7 @@ import UserNotifications
     GeneratedPluginRegistrant.register(with: callsEngine)
     configureSupportCalls(callsEngine.binaryMessenger)
     voiceTranscriber.install(callsEngine.binaryMessenger)
+    chatSounds.install(callsEngine.binaryMessenger)
     UNUserNotificationCenter.current().delegate = self
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -255,6 +258,44 @@ class SupportSceneDelegate: FlutterSceneDelegate {
 }
 
 /// Transcribes private, cached files only. No microphone or network fallback.
+/// Short sounds of a discussion. System sounds follow the silent switch, leave
+/// the music playing and never change the audio session that recordings, voice
+/// notes and calls share.
+private final class ChatSoundPlayer {
+  private var channel: FlutterMethodChannel?
+  private var sounds: [String: SystemSoundID] = [:]
+
+  func install(_ messenger: FlutterBinaryMessenger) {
+    let bridge = FlutterMethodChannel(
+      name: "com.zeroonesupplies.chat/sounds", binaryMessenger: messenger)
+    channel = bridge
+    bridge.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "prepare":
+        self?.prepare(call.arguments as? [String: String] ?? [:])
+        result(nil)
+      case "play":
+        if let name = call.arguments as? String, let sound = self?.sounds[name] {
+          AudioServicesPlaySystemSound(sound)
+        }
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  private func prepare(_ assets: [String: String]) {
+    for (name, asset) in assets where sounds[name] == nil {
+      let key = FlutterDartProject.lookupKey(forAsset: asset)
+      guard let path = Bundle.main.path(forResource: key, ofType: nil) else { continue }
+      var sound: SystemSoundID = 0
+      let status = AudioServicesCreateSystemSoundID(URL(fileURLWithPath: path) as CFURL, &sound)
+      if status == kAudioServicesNoError { sounds[name] = sound }
+    }
+  }
+}
+
 private final class LocalVoiceTranscriber {
   private var channel: FlutterMethodChannel?
   private var task: SFSpeechRecognitionTask?

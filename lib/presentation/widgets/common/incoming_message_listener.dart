@@ -12,6 +12,7 @@ import '../../../core/providers/messaging/message_forwarder.dart';
 import '../../../core/providers/messaging/support_provider.dart';
 import '../../../core/providers/realtime/push_provider.dart';
 import '../../../core/providers/realtime/realtime_provider.dart';
+import '../../../core/services/chat_sounds.dart';
 import '../../../core/services/message_events_service.dart';
 import '../../../core/utils/app_logger.dart';
 import '../../../core/utils/localization_helper.dart';
@@ -152,7 +153,9 @@ class _IncomingMessageListenerState
     final allowed = await ref
         .read(inboxToolsProvider.notifier)
         .allowsBanner(message.conversationId);
-    if (mounted && allowed) _show(message);
+    if (!mounted || !allowed) return;
+    ChatSounds.shared.play(ChatSound.notice);
+    _show(message);
   }
 
   void _show(IncomingMessage message) {

@@ -1802,6 +1802,18 @@ abstract class AppLocalizations {
   /// **'Agent assigné'**
   String get threadToolsAgent;
 
+  /// No description provided for @inboxChatUnavailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Support et messages directs indisponibles · Toucher pour réessayer'**
+  String get inboxChatUnavailable;
+
+  /// No description provided for @inboxWattisendOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Wattisend hors connexion · Toucher pour réessayer'**
+  String get inboxWattisendOffline;
+
   /// No description provided for @inboxSupportTab.
   ///
   /// In fr, this message translates to:
@@ -2299,6 +2311,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Enregistrer les photos reçues'**
   String get settingsAutoSavePhotos;
+
+  /// No description provided for @settingsDiscussionSounds.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sons des discussions'**
+  String get settingsDiscussionSounds;
 
   /// No description provided for @profilePhotoViewLabel.
   ///

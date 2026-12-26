@@ -10,10 +10,13 @@ import 'package:supplies_chat_app/core/constants/app_ui_route.dart';
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
 import 'package:supplies_chat_app/core/providers/realtime/push_provider.dart';
 import 'package:supplies_chat_app/core/providers/realtime/realtime_provider.dart';
+import 'package:supplies_chat_app/core/services/chat_sounds.dart';
 import 'package:supplies_chat_app/core/services/message_events_service.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/presentation/widgets/common/incoming_message_listener.dart';
 import 'package:supplies_chat_app/presentation/widgets/common/push_navigation.dart';
+
+import '../../helpers/recorded_sounds.dart';
 
 class _Inbox extends SupportQueue {
   _Inbox(this.entries);
@@ -89,6 +92,7 @@ void main() {
     testWidgets(
       '${cupertino ? 'Cupertino' : 'Material'} foreground banner opens its thread',
       (tester) async {
+        final sounds = recordSounds();
         final incoming = StreamController<IncomingMessage>();
         final router = GoRouter(
           routes: [
@@ -138,6 +142,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('New message'), findsOneWidget);
+        expect(sounds, [ChatSound.notice]);
         await tester.tap(find.text('Ouvrir'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

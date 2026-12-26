@@ -24,6 +24,7 @@ import '../../../core/utils/refresh_gate.dart';
 import '../../../core/whatsapp/whatsapp_repository.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
 import '../../shared/models/conversation_view_data.dart';
+import '../../shared/models/inbox_source.dart';
 import '../../widgets/common/empty_state_widget.dart';
 import '../../widgets/profile_photo/avatar_card.dart';
 import '../../widgets/common/platform_page.dart';
@@ -38,7 +39,6 @@ import '../whatsapp/whatsapp_entries.dart';
 import '../whatsapp/whatsapp_inbox.dart';
 import 'widgets/conversation_row.dart';
 import 'widgets/inbox_filters.dart';
-import 'widgets/inbox_kind_tabs.dart';
 import 'widgets/pinned_strip_header.dart';
 
 /// Liste des fils de discussion avec les clients.
@@ -46,12 +46,13 @@ import 'widgets/pinned_strip_header.dart';
 /// Affiche la **file d'attente commune** du support : tous les admins voient les
 /// mêmes demandes, et le premier qui répond s'en saisit. Cf. `supportQueue`.
 ///
-/// Shortcuts follow the current tab and search results.
+/// Wattisend, support and direct conversations share one list, by last
+/// activity; each row names where it comes from. Shortcuts follow the search
+/// results.
 class ConversationsScreen extends ConsumerStatefulWidget {
   const ConversationsScreen({super.key, this.whatsAppOnly = false});
 
-  /// Only the WhatsApp conversations, without the tabs: the desktop workspace
-  /// has its own list for the others.
+  /// Only the WhatsApp conversations, for the desktop workspace.
   final bool whatsAppOnly;
 
   @override
@@ -61,19 +62,15 @@ class ConversationsScreen extends ConsumerStatefulWidget {
 
 class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     with RestorationMixin {
-  bool _whatsapp = true;
   bool _isEditing = false;
   final _selected = <String>{};
   InboxFilter _filter = InboxFilter.all;
   bool get _archived => _filter == InboxFilter.archived;
   InboxTools get _tools => ref.read(inboxToolsProvider.notifier);
   AppLocalizations get _strings => LocalizationHelper.of(context);
-  final _support = RestorableBool(true);
   final _search = RestorableString('');
   final _searchController = TextEditingController();
   final _refreshGate = RefreshGate();
-  bool get _supportSelected => _support.value;
-  set _supportSelected(bool value) => _support.value = value;
   String get _query => _search.value;
   set _query(String value) => _search.value = value;
 
@@ -82,14 +79,12 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
 
   @override
   void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
-    registerForRestoration(_support, 'support-tab');
     registerForRestoration(_search, 'query');
     _searchController.text = _search.value;
   }
 
   @override
   void dispose() {
-    _support.dispose();
     _search.dispose();
     _searchController.dispose();
     super.dispose();
@@ -98,17 +93,18 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
   /// Pull-to-refresh: reloads the inbox from the API through the queue's own
   /// refresh, and reports a failure even when the previous list was kept.
   Future<void> _refresh() => _refreshGate.run(() async {
-    if (_whatsAppShown) {
-      final repository = ref.read(whatsAppRepositoryProvider);
-      // A lost connection shows on its own line.
-      return repository?.refresh();
-    }
+    // A lost connection to Wattisend shows on its own line.
+    final whatsApp = _whatsAppShown
+        ? ref.read(whatsAppRepositoryProvider)?.refresh()
+        : null;
+    if (widget.whatsAppOnly) return whatsApp;
     bool fresh;
     try {
       fresh = await ref.read(supportQueueProvider.notifier).refresh();
     } catch (_) {
       fresh = false;
     }
+    await whatsApp;
     if (fresh || !mounted) return;
     ref
         .read(platformUiProvider)
@@ -132,8 +128,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
             session.temporarilyUnavailable);
   }
 
-  bool get _whatsAppShown =>
-      widget.whatsAppOnly || (_whatsapp && _whatsAppAvailable);
+  bool get _whatsAppShown => widget.whatsAppOnly || _whatsAppAvailable;
 
   bool _loadingMore = false;
 
@@ -447,19 +442,22 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final async = ref.watch(supportQueueProvider);
     ref.watch(whatsAppAccessProvider);
     ref.watch(wattisendSessionProvider);
-    // Keeps the WhatsApp conversations up to date behind the other tabs.
     final repository = ref.watch(whatsAppRepositoryProvider);
+    final whatsAppOnly = widget.whatsAppOnly;
     final whatsApp = _whatsAppShown;
+    final whatsAppEntries = ref.watch(whatsAppEntriesProvider);
+    // One source answering is enough to show the list.
+    final chatOnly = !whatsAppOnly && whatsAppEntries.isEmpty;
 
     // La file est la seule source : tant qu'elle n'a pas répondu, l'écran ne
     // peut rien afficher de vrai.
-    if (!whatsApp && async.isLoading && !async.hasValue) {
+    if (chatOnly && async.isLoading && !async.hasValue) {
       return PlatformPage(
         title: l10n.conversationsTitle,
         body: const Center(child: CircularProgressIndicator()),
       );
     }
-    if (!whatsApp && async.hasError && !async.hasValue) {
+    if (chatOnly && async.hasError && !async.hasValue) {
       return PlatformPage(
         title: l10n.conversationsTitle,
         body: PlatformRefreshScrollView(
@@ -482,19 +480,22 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final me = ref.watch(currentUserIdProvider);
     final tools = ref.watch(inboxToolsProvider);
     final chatEntries = async.value ?? const <ConversationListEntry>[];
-    final whatsAppEntries = ref.watch(whatsAppEntriesProvider);
-    final entries = whatsApp ? whatsAppEntries : chatEntries;
     final visible = <String, ConversationListEntry>{};
-    bool waiting(Iterable<ConversationListEntry> entries) => entries.any(
-      (entry) =>
-          !tools.isHidden(entry) &&
-          !tools.archived.contains(entry.conversationId) &&
-          tools.isUnread(entry),
-    );
-    bool tabUnread(bool support) => waiting(
-      chatEntries.where((entry) => entry.isInSupportInbox == support),
-    );
     final needle = _query.trim().toLowerCase();
+    final filtering = needle.isNotEmpty || _filter != InboxFilter.all;
+    final olderToCome =
+        whatsApp &&
+        repository != null &&
+        repository.hasMore &&
+        !repository.offline;
+    final entries = whatsAppOnly
+        ? whatsAppEntries
+        : mergeInboxes(
+            chatEntries,
+            whatsAppEntries,
+            olderToCome: olderToCome && !filtering,
+            alwaysShow: (entry) => pinnedIds.contains(entry.conversationId),
+          );
 
     // The queue is already ordered by last activity. Keep that order inside
     // each group, and use the same filtered pins for the shortcuts and rows.
@@ -502,10 +503,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final unpinned = <ConversationListItemData>[];
     for (final entry in entries) {
       final id = entry.conversationId;
-      if ((!whatsApp && entry.isInSupportInbox != _supportSelected) ||
-          tools.isHidden(entry)) {
-        continue;
-      }
+      if (tools.isHidden(entry)) continue;
       if (tools.archived.contains(id) != _archived) continue;
       final matches = switch (_filter) {
         InboxFilter.all || InboxFilter.archived => true,
@@ -537,41 +535,20 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     ];
     final selectingAll =
         visible.isNotEmpty && selected.length == visible.length;
-    final filtering = needle.isNotEmpty || _filter != InboxFilter.all;
     final pinnedFilter = _filter == InboxFilter.pinned;
     final colors = Theme.of(context).colorScheme;
 
     final empty = conversations.isEmpty;
-    // WhatsApp comes in pages: a filter may keep nothing of the first ones.
-    if (whatsApp &&
-        repository != null &&
-        repository.hasMore &&
-        !repository.offline &&
-        filtering &&
+    // WhatsApp comes in pages: a filter may keep nothing of the first ones,
+    // and the single list waits for them.
+    if (olderToCome &&
+        (filtering || !whatsAppOnly) &&
         conversations.length < 12) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_more(repository));
       });
     }
 
-    final tabs = InboxKindTabs(
-      supportSelected: _supportSelected,
-      whatsappSelected: whatsApp,
-      whatsappUnread: waiting(whatsAppEntries),
-      onWhatsApp: !_whatsAppAvailable
-          ? null
-          : () => setState(() {
-              _whatsapp = true;
-              _filter = InboxFilter.all;
-            }),
-      supportUnread: tabUnread(true),
-      directUnread: tabUnread(false),
-      onChanged: (value) => setState(() {
-        _whatsapp = false;
-        _supportSelected = value;
-        _filter = InboxFilter.all;
-      }),
-    );
     return PopScope(
       canPop: !_isEditing,
       onPopInvokedWithResult: (popped, _) {
@@ -655,28 +632,43 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                         ),
                       )
                     else ...[
-                      if (!widget.whatsAppOnly) tabs,
+                      const SizedBox(height: DesignTokens.spaceM),
                       CustomSearchBar(
                         controller: _searchController,
                         hintText: l10n.inboxSearchHint,
                         onChanged: (value) => setState(() => _query = value),
                       ),
                       InboxFilters(
-                        support: _supportSelected,
-                        whatsapp: whatsApp,
+                        support: true,
+                        whatsapp: whatsAppOnly,
                         value: _filter,
                         onChanged: _setFilter,
                       ),
                       if (whatsApp &&
                           repository != null &&
                           repository.offline &&
-                          repository.hasContent)
-                        WhatsAppOfflineLine(onRetry: repository.retry),
+                          (repository.hasContent || !whatsAppOnly))
+                        WhatsAppOfflineLine(
+                          onRetry: repository.retry,
+                          label: !whatsAppOnly
+                              ? l10n.inboxWattisendOffline
+                              : null,
+                        ),
+                      if (!whatsAppOnly && async.hasError && !async.hasValue)
+                        WhatsAppOfflineLine(
+                          onRetry: () => unawaited(_refresh()),
+                          label: l10n.inboxChatUnavailable,
+                        ),
                     ],
                   ],
                 ),
               ),
-              if (empty && whatsApp && repository?.hasContent != true)
+              if (empty &&
+                  repository?.hasContent != true &&
+                  (whatsAppOnly ||
+                      (repository != null &&
+                          !repository.offline &&
+                          !filtering)))
                 SliverFillRemaining(
                   hasScrollBody: false,
                   child: repository == null || !repository.offline
@@ -732,7 +724,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                       : EmptyStateWidget(
                           icon: Iconsax.message,
                           title: l10n.conversationsEmptyTitle,
-                          message: whatsApp
+                          message: whatsAppOnly
                               ? 'Les conversations WhatsApp qui vous sont attribuées apparaîtront ici.'
                               : l10n.conversationsEmptyMessage,
                         ),
@@ -790,6 +782,7 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                       key: ValueKey(id),
                       builder: (context, ref, _) => ConversationRow(
                         data: conversation,
+                        source: !whatsAppOnly ? InboxSource.of(entry) : null,
                         isPinned: pinnedIds.contains(id),
                         isArchived: _archived,
                         isMuted: muted,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,12 +19,15 @@ import '../../core/providers/messaging/pinned_provider.dart';
 import '../../core/providers/messaging/support_provider.dart';
 import '../../core/utils/chat_date_formatter.dart';
 import '../../core/utils/localization_helper.dart';
+import '../../core/whatsapp/whatsapp_repository.dart';
+import '../../domain/entity/messaging/conversation_list_entry.dart';
 import '../pages/calls/calls_screen.dart';
 import '../pages/calls/widgets/agent_call_widgets.dart';
 import '../pages/contacts/contacts_screen.dart';
 import '../pages/conversation_detail/conversation_detail_screen.dart';
-import '../pages/conversations/widgets/inbox_kind_tabs.dart';
+import '../pages/whatsapp/whatsapp_entries.dart';
 import '../shared/models/conversation_view_data.dart';
+import '../shared/models/inbox_source.dart';
 import 'widgets/contact_profile_panel.dart';
 import 'widgets/conversation_list_panel.dart';
 import 'widgets/workspace_icon_rail.dart';
@@ -57,10 +62,30 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
     super.dispose();
   }
 
-  void _select(String id) => setState(() {
-    _conversationId = id;
-    _isProfileOpen = true;
-  });
+  void _select(String id) {
+    // Wattisend conversations have their own screen.
+    if (id.startsWith(ConversationListEntry.whatsAppPrefix)) {
+      unawaited(context.push(AppUiRoute.conversationDetailPath(id)));
+      return;
+    }
+    setState(() {
+      _conversationId = id;
+      _isProfileOpen = true;
+    });
+  }
+
+  bool _loadingMore = false;
+
+  /// The following Wattisend conversations, as the reader nears the end.
+  Future<void> _more(WhatsAppRepository repository) async {
+    if (_loadingMore || !repository.hasMore || repository.offline) return;
+    _loadingMore = true;
+    try {
+      await repository.more();
+    } finally {
+      _loadingMore = false;
+    }
+  }
 
   void _section(String id) => setState(() {
     _sectionId = id;
@@ -73,7 +98,28 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
     final queue = ref.watch(supportQueueProvider);
     final pins = ref.watch(pinnedConversationsProvider);
     final me = ref.watch(currentUserIdProvider);
-    final entries = [...?queue.value];
+    final repository = ref.watch(whatsAppRepositoryProvider);
+    final whatsAppEntries = ref.watch(whatsAppEntriesProvider);
+    final needle = _query.trim().toLowerCase();
+    final olderToCome =
+        whatsAppEntries.isNotEmpty &&
+        repository != null &&
+        repository.hasMore &&
+        !repository.offline;
+    List<ConversationListEntry> merge({required bool olderToCome}) =>
+        mergeInboxes(
+          queue.value ?? const [],
+          whatsAppEntries,
+          olderToCome: olderToCome,
+          alwaysShow: (entry) => pins.contains(entry.conversationId),
+        );
+    final entries = merge(olderToCome: false);
+    // Counters and the open conversation come from the whole list; only the
+    // single list waits for the older Wattisend conversations.
+    final waiting = olderToCome && _sectionId == 'chats' && needle.isEmpty;
+    final listed = !waiting
+        ? null
+        : {for (final e in merge(olderToCome: true)) e.conversationId};
     entries.sort((a, b) {
       final pinned = (pins.contains(a.conversationId) ? 0 : 1).compareTo(
         pins.contains(b.conversationId) ? 0 : 1,
@@ -84,19 +130,25 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
     });
     final filtered = entries.where((entry) {
       final matchesSection = switch (_sectionId) {
-        'support' => entry.isInSupportInbox,
-        'direct' => !entry.isInSupportInbox,
+        'support' => InboxSource.of(entry) == InboxSource.support,
+        'direct' => InboxSource.of(entry) == InboxSource.direct,
         'unread' => entry.unreadCount > 0,
         'pinned' => pins.contains(entry.conversationId),
         _ => true,
       };
-      final needle = _query.trim().toLowerCase();
       return matchesSection &&
-          (needle.isEmpty ||
-              entry.title.toLowerCase().contains(needle) ||
-              entry.preview.toLowerCase().contains(needle) ||
-              (entry.orderNumber?.toLowerCase().contains(needle) ?? false));
+          listed?.contains(entry.conversationId) != false &&
+          entry.matches(needle);
     }).toList();
+    final sources = {
+      for (final e in filtered) e.conversationId: InboxSource.of(e),
+    };
+    final mixed = !const {'support', 'direct'}.contains(_sectionId);
+    if (olderToCome && mixed && filtered.length < 12) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_more(repository));
+      });
+    }
     final active = entries
         .where((e) => e.conversationId == _conversationId)
         .firstOrNull;
@@ -123,8 +175,12 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
         // Section badges count conversations awaiting a read, never the
         // section size: a red total read as a pile of unread messages.
         final unread = entries.where((e) => e.unreadCount > 0).toList();
-        final supportUnread = unread.where((e) => e.isInSupportInbox).length;
-        final directUnread = unread.length - supportUnread;
+        final supportUnread = unread
+            .where((e) => InboxSource.of(e) == InboxSource.support)
+            .length;
+        final directUnread = unread
+            .where((e) => InboxSource.of(e) == InboxSource.direct)
+            .length;
         final sections = <WorkspaceSectionData>[
           WorkspaceSectionData(
             id: 'chats',
@@ -230,18 +286,6 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!showSidebar)
-                        InboxKindTabs(
-                          supportSelected: switch (_sectionId) {
-                            'support' => true,
-                            'direct' => false,
-                            _ => null,
-                          },
-                          supportUnread: supportUnread > 0,
-                          directUnread: directUnread > 0,
-                          onChanged: (support) =>
-                              _section(support ? 'support' : 'direct'),
-                        ),
                       // A failed background refresh keeps the current list (see
                       // SupportQueue.requestRefresh); only a first load that
                       // never succeeded needs the retry banner.
@@ -270,6 +314,10 @@ class _DesktopWorkspaceShellState extends ConsumerState<DesktopWorkspaceShell> {
                                 currentUserId: me,
                               ),
                           ],
+                          sourceOf: mixed ? (id) => sources[id] : null,
+                          onNearEnd: mixed && repository != null
+                              ? () => unawaited(_more(repository))
+                              : null,
                           selectedId: active?.conversationId,
                           onSelected: _select,
                           pinnedIds: pins,

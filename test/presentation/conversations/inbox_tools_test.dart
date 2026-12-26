@@ -186,29 +186,25 @@ void main() {
     );
   }
 
-  testWidgets(
-    'Direct shows an empty pinned state with a neutral reset action',
-    (tester) async {
-      await pump(tester);
-      await tap(tester, find.text('Direct'));
-      await tester.ensureVisible(find.text('Épinglées'));
-      await tester.pumpAndSettle();
-      await tap(tester, find.text('Épinglées'));
-      expect(find.text('Aucune discussion épinglée'), findsOneWidget);
-      final reset = find.text('Effacer les filtres');
-      final context = tester.element(reset);
-      expect(
-        DefaultTextStyle.of(context).style.color,
-        isNot(Theme.of(context).colorScheme.primary),
-      );
-      await tap(tester, reset);
-      expect(find.text('Aucune discussion épinglée'), findsNothing);
-      expect(
-        tester.widget<InboxFilters>(find.byType(InboxFilters)).value,
-        InboxFilter.all,
-      );
-    },
-  );
+  testWidgets('no pin shows an empty state with a neutral reset action', (
+    tester,
+  ) async {
+    await pump(tester);
+    await filter(tester, 'Épinglées');
+    expect(find.text('Aucune discussion épinglée'), findsOneWidget);
+    final reset = find.text('Effacer les filtres');
+    final context = tester.element(reset);
+    expect(
+      DefaultTextStyle.of(context).style.color,
+      isNot(Theme.of(context).colorScheme.primary),
+    );
+    await tap(tester, reset);
+    expect(find.text('Aucune discussion épinglée'), findsNothing);
+    expect(
+      tester.widget<InboxFilters>(find.byType(InboxFilters)).value,
+      InboxFilter.all,
+    );
+  });
 
   testWidgets('bulk actions archive and restore only selected conversations', (
     tester,

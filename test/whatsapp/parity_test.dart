@@ -384,7 +384,10 @@ void main() {
     expect(tools().muted, {'wa:k'});
     await choose('Kossi Doe', l.inboxToolsMarkUnread);
     expect(tools().unread, {'wa:k'});
-    expect(find.byKey(const ValueKey('whatsapp-unread')), findsOneWidget);
+    expect(
+      tester.widget<InboxConversationTile>(row('Kossi Doe')).isManuallyUnread,
+      isTrue,
+    );
     await choose('Kossi Doe', l.inboxToolsMarkRead);
     expect(tools().unread, isEmpty);
 

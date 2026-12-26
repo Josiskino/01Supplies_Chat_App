@@ -8,8 +8,10 @@ import '../../../config/theme/apple_type.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../shared/models/conversation_view_data.dart';
+import '../../shared/models/inbox_source.dart';
 import 'conversation_title.dart';
 import 'inbox_avatar.dart';
+import 'wattisend_mark.dart';
 
 /// Where a conversation row is displayed.
 enum InboxDensity {
@@ -48,7 +50,11 @@ class InboxConversationTile extends StatefulWidget {
     this.showChevron = false,
     this.appleTypography = false,
     this.ringColor,
+    this.source,
   });
+
+  /// Named before the time where several sources share the list.
+  final InboxSource? source;
 
   final ConversationListItemData data;
   final VoidCallback onTap;
@@ -222,6 +228,22 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
                       ),
                       const SizedBox(width: DesignTokens.spaceXs),
                     ],
+                    if (widget.source case final source?)
+                      ConstrainedBox(
+                        // Large text shortens the source, never the time.
+                        constraints: BoxConstraints(
+                          maxWidth: _isDesktop ? 66 : 84,
+                        ),
+                        child: Text(
+                          '${source.label(LocalizationHelper.of(context))} · ',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: timeStyle.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: _sourceColor(theme, source),
+                          ),
+                        ),
+                      ),
                     Text(data.timeLabel, style: timeStyle, maxLines: 1),
                     if (widget.showChevron) ...[
                       const SizedBox(width: 2),
@@ -397,6 +419,25 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
         ),
       ),
     );
+  }
+
+  Color _sourceColor(ThemeData theme, InboxSource source) {
+    final dark = theme.brightness == Brightness.dark;
+    return switch (source) {
+      InboxSource.wattisend =>
+        dark
+            ? Color.lerp(WattisendMark.brand, Colors.white, 0.5)!
+            : WattisendMark.brand,
+      // The accent of the support pills, darkened alike on a light page.
+      InboxSource.support =>
+        dark
+            ? theme.colorScheme.secondary
+            : Color.lerp(theme.colorScheme.secondary, Colors.black, 0.28)!,
+      _ => DesignTokens.getTextColorWithOpacity(
+        context,
+        DesignTokens.inboxMutedOpacity,
+      ),
+    };
   }
 
   Widget _tappableAvatar(Widget avatar) {

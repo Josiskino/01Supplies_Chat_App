@@ -951,6 +951,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get threadToolsAgent => 'Assigned agent';
 
   @override
+  String get inboxChatUnavailable =>
+      'Support and direct messages unavailable · Tap to retry';
+
+  @override
+  String get inboxWattisendOffline => 'Wattisend offline · Tap to retry';
+
+  @override
   String get inboxSupportTab => 'Support';
 
   @override
@@ -1217,6 +1224,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAutoSavePhotos => 'Save received photos';
+
+  @override
+  String get settingsDiscussionSounds => 'Discussion sounds';
 
   @override
   String profilePhotoViewLabel(String name) {
