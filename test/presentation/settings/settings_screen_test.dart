@@ -1,12 +1,17 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/platform/app_platform.dart';
 import 'package:supplies_chat_app/core/platform/platform_ui_provider.dart';
+import 'package:supplies_chat_app/core/providers/messaging/discussion_sounds_provider.dart';
+import 'package:supplies_chat_app/core/services/chat_sounds.dart';
+import 'package:supplies_chat_app/core/utils/preferences.dart';
 import 'package:supplies_chat_app/presentation/pages/settings/settings_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/settings/widgets/settings_group.dart';
 
+import '../../helpers/recorded_sounds.dart';
 import '../../helpers/test_environment.dart';
 
 /// Couvre l'écran de réglages.
@@ -48,6 +53,35 @@ void main() {
     expect(find.text('Système'), findsOneWidget);
     expect(find.text('Langue'), findsOneWidget);
     expect(find.text('Français'), findsOneWidget);
+  });
+
+  testWidgets('les sons des discussions se coupent et le choix est gardé', (
+    tester,
+  ) async {
+    final sounds = recordSounds();
+    await pump(tester);
+    final row = find.ancestor(
+      of: find.text('Sons des discussions'),
+      matching: find.byType(SettingsRow),
+    );
+    Future<void> toggle() async {
+      await tester.tap(
+        find.descendant(of: row, matching: find.byType(CupertinoSwitch)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<bool?> stored() => SharedPreferencesHelper.getBoolValue(
+      DiscussionSounds.storageKey,
+    );
+    await toggle();
+    expect(ChatSounds.shared.enabled, isFalse);
+    expect(await stored(), isFalse);
+    expect(sounds, isEmpty);
+    // Turned back on, one is heard.
+    await toggle();
+    expect(await stored(), isTrue);
+    expect(sounds, [ChatSound.received]);
   });
 
   testWidgets('la déconnexion est signalée comme destructive', (tester) async {

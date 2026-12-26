@@ -45,6 +45,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             VoiceFileTranscriber(app).install(engine.dartExecutor.binaryMessenger)
+            ChatSoundPlayer(app).install(engine.dartExecutor.binaryMessenger)
             cache.put(ENGINE_ID, engine)
             engine.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
             return engine

@@ -8,6 +8,7 @@ import '../../../../core/platform/platform_ui.dart';
 import '../../../../core/platform/platform_ui_provider.dart';
 import '../../../../core/utils/localization_helper.dart';
 import '../../../shared/models/conversation_view_data.dart';
+import '../../../shared/models/inbox_source.dart';
 import '../../../widgets/common/context_actions_panel.dart';
 import '../../../widgets/inbox/conversation_pin.dart';
 import '../../../widgets/inbox/inbox_conversation_tile.dart';
@@ -34,6 +35,7 @@ class ConversationRow extends ConsumerWidget {
     this.selected = false,
     this.draft = '',
     this.typing = false,
+    this.source,
   });
 
   final ConversationListItemData data;
@@ -56,12 +58,16 @@ class ConversationRow extends ConsumerWidget {
   final String draft;
   final bool typing;
 
+  /// Named on the row where several sources share the list.
+  final InboxSource? source;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isApple = ref.watch(platformUiProvider).platform.isApple;
     final unread = data.hasUnread || data.unreadCount > 0 || isManuallyUnread;
     final row = InboxConversationTile(
       data: data,
+      source: source,
       isPinned: isPinned,
       isMuted: isMuted,
       isManuallyUnread: isManuallyUnread,

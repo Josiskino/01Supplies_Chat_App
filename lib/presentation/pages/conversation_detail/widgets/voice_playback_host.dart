@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../../config/theme/design_tokens.dart';
 import '../../../../core/l10n/generated/app_localizations_fr.dart';
 import '../../../../core/services/audio_playback_service.dart';
+import '../../../../core/services/chat_sounds.dart';
 import '../../../../core/utils/localization_helper.dart';
 import '../../../shared/models/conversation_view_data.dart';
 import 'voice_track.dart';
@@ -218,24 +219,32 @@ class VoicePlaybackPool {
     _active = null;
     if (!_users.containsKey(key)) _tracks.remove(key)?.dispose();
     _scheduleFloating();
+    if (!_playNext(key, previousSpeed)) {
+      ChatSounds.shared.play(ChatSound.voiceEnd);
+    }
+  }
+
+  /// Goes on with the voice note that directly follows, if any.
+  bool _playNext(_TrackId key, double previousSpeed) {
     final thread = _threads[key.$1];
-    if (thread == null || !thread.mounted) return;
+    if (thread == null || !thread.mounted) return false;
     final messages = thread.widget.messages;
     final index = messages.indexWhere((m) => m.id == key.$2);
-    if (index < 0 || index + 1 >= messages.length) return;
+    if (index < 0 || index + 1 >= messages.length) return false;
     final next = messages[index + 1];
     final note = next.voice;
     if (note == null ||
         note.source?.isNotEmpty != true ||
         next.status == MessageStatus.failed ||
         next.status == MessageStatus.sending) {
-      return;
+      return false;
     }
     final nextKey = (key.$1, next.id);
     final track = _get(nextKey, note, null);
     track.resolve ??= (source) => thread.widget.resolveSource(next.id, source);
     track.speed = previousSpeed;
     if (!track.playing && !track.loading) unawaited(track.toggle());
+    return true;
   }
 
   // Cells can appear or disappear while a sliver is laying out. Updating the

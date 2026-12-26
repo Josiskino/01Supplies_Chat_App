@@ -12,6 +12,7 @@ import 'package:supplies_chat_app/core/providers/messaging/message_provider.dart
 import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart';
 import 'package:supplies_chat_app/core/providers/messaging/thread_marks_provider.dart';
 import 'package:supplies_chat_app/core/providers/messaging/thread_snapshot_store.dart';
+import 'package:supplies_chat_app/core/services/chat_sounds.dart';
 import 'package:supplies_chat_app/core/services/current_location_service.dart';
 import 'package:supplies_chat_app/core/services/live_position_session.dart';
 import 'package:supplies_chat_app/core/utils/chat_location_message.dart';
@@ -23,6 +24,7 @@ import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/widgets/sticky_date_list.dart';
 import 'package:supplies_chat_app/presentation/pages/search/search_screen.dart';
 
+import '../../helpers/recorded_sounds.dart';
 import '../../helpers/test_environment.dart';
 
 MessageEntity message(int n) => MessageEntity(
@@ -61,6 +63,21 @@ class _History extends Thread {
       ]),
     );
   }
+
+  void reply(String id) => state = AsyncData(
+    ThreadMessages([
+      ...(state.requireValue as ThreadMessages).messages,
+      MessageEntity(
+        id: id,
+        conversationId: 'conv',
+        senderId: 'me',
+        content: 'Merci',
+        type: MessageType.text,
+        delivery: MessageDelivery.sent,
+        sentAt: DateTime(2026, 1, 1, 12),
+      ),
+    ]),
+  );
 
   @override
   Future<void> loadOlder() async {
@@ -186,6 +203,23 @@ void main() {
   Finder bubble(int n) => find.byWidgetPredicate(
     (w) => w is ChatBubble && w.message.id == 'm$n' && !w.isPreview,
   );
+  testWidgets('a message of the contact sounds in its open thread', (
+    tester,
+  ) async {
+    final sounds = recordSounds();
+    final history = await pump(tester);
+    expect(sounds, isEmpty, reason: 'opening is silent');
+    await history.loadOlder();
+    await tester.pump();
+    expect(sounds, isEmpty, reason: 'older pages too');
+    history.append(89);
+    await tester.pumpAndSettle();
+    expect(sounds, [ChatSound.received]);
+    history.reply('mine');
+    await tester.pumpAndSettle();
+    expect(sounds, [ChatSound.received], reason: 'my own message');
+  });
+
   testWidgets(
     'floating date follows the visible day when headers are off screen',
     (tester) async {

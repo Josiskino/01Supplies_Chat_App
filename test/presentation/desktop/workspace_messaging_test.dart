@@ -13,6 +13,7 @@ import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entr
 import 'package:supplies_chat_app/domain/entity/messaging/support_ticket_entity.dart';
 import 'package:supplies_chat_app/presentation/desktop/desktop_workspace_shell.dart';
 import 'package:supplies_chat_app/presentation/desktop/widgets/conversation_list_panel.dart';
+import 'package:supplies_chat_app/presentation/pages/whatsapp/whatsapp_entries.dart';
 import 'package:supplies_chat_app/presentation/desktop/widgets/presence_avatar.dart';
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
 import '../../helpers/test_environment.dart';
@@ -59,6 +60,7 @@ void main() {
     WidgetTester tester,
     List<ConversationListEntry> entries, {
     double width = 1400,
+    List<ConversationListEntry> whatsApp = const [],
   }) async {
     tester.view.physicalSize = Size(width, 900);
     tester.view.devicePixelRatio = 1;
@@ -68,6 +70,7 @@ void main() {
         overrides: [
           appPlatformProvider.overrideWithValue(AppPlatform.windows),
           supportQueueProvider.overrideWith(() => StubQueue(entries)),
+          whatsAppEntriesProvider.overrideWithValue(whatsApp),
           pinnedConversationsProvider.overrideWith(StubPins.new),
           for (final entry in entries) ...[
             threadProvider(entry.conversationId).overrideWith(StubThread.new),
@@ -197,19 +200,49 @@ void main() {
           find.descendant(of: directRow, matching: find.byType(WorkspaceBadge)),
         );
         expect(badge.count, 1);
-      } else {
-        expect(find.byKey(const ValueKey('direct-unread')), findsOneWidget);
+        await tester.tap(find.text('Direct'));
+        await tester.pump(const Duration(milliseconds: 300));
       }
-      await tester.tap(find.text('Direct'));
-      await tester.pump(const Duration(milliseconds: 300));
 
       final list = tester.widget<ConversationListPanel>(
         find.byType(ConversationListPanel),
       );
-      expect(list.conversations.map((c) => c.id), ['old', 'client']);
+      // Without the sidebar there is one list, and nothing to switch to.
+      expect(
+        list.conversations.map((c) => c.id),
+        desktopSidebar ? ['old', 'client'] : containsAll(['old', 'client']),
+      );
+      if (!desktopSidebar) expect(find.text('Direct'), findsNothing);
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('Wattisend conversations share the desktop list by time', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      entries,
+      whatsApp: [
+        ConversationListEntry(
+          conversationId: 'wa:1',
+          title: 'Afi',
+          preview: 'Bonjour',
+          date: DateTime(2030),
+          unreadCount: 1,
+        ),
+      ],
+    );
+    ConversationListPanel list() => tester.widget<ConversationListPanel>(
+      find.byType(ConversationListPanel),
+    );
+    // The pinned one stays on top.
+    expect(list().conversations.map((c) => c.id), ['old', 'wa:1', 'new']);
+    expect(find.text('Wattisend · '), findsOneWidget);
+    await tester.tap(find.text('Support').first);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(list().conversations.map((c) => c.id), isNot(contains('wa:1')));
+  });
 
   testWidgets('empty inbox never renders fixture conversations or messages', (
     tester,

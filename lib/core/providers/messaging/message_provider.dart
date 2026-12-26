@@ -13,6 +13,7 @@ import '../../../domain/repository/messaging/message_repository.dart';
 import '../../../domain/usecases/messaging/message_usecases.dart';
 import '../../abstract/failure.dart';
 import '../../services/audio_recording_service.dart';
+import '../../services/chat_sounds.dart';
 import '../../services/document_file_service.dart';
 import '../auth/auth_provider.dart';
 import '../../../domain/repository/media/media_repository.dart';
@@ -618,6 +619,9 @@ class Thread extends _$Thread {
     state = AsyncData(
       ThreadMessages(_merge(_messages, [_pendingOf(operation, owner)])),
     );
+    final voice =
+        operation.type == MessageType.audio && operation.source == null;
+    ChatSounds.shared.play(voice ? ChatSound.voiceSent : ChatSound.sent);
     return _serialize(() async {
       try {
         if (!_current(owner, generation) ||
@@ -895,6 +899,7 @@ class Thread extends _$Thread {
         } else {
           retained.add(pending.copyWith(isPending: false, isFailed: true));
           source?.failed();
+          ChatSounds.shared.play(ChatSound.failed);
         }
         state = AsyncData(ThreadMessages(_merge(const [], retained)));
       }

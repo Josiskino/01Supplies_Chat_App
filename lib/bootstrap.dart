@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'core/providers/messaging/discussion_sounds_provider.dart';
+import 'core/services/chat_sounds.dart';
 import 'core/services/push_background_handler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,6 +145,10 @@ Future<void> bootstrap(Flavor flavor) async {
   // permet au routeur de connaître l'état d'auth dès le premier frame.
   final container = ProviderContainer(overrides: supportCallHostOverrides);
   container.read(authStatusProvider);
+
+  // Read first: the saved choice applies before any message arrives.
+  container.read(discussionSoundsProvider);
+  ChatSounds.shared.start();
 
   restoreSupportCallsHeadless(container);
   runApp(UncontrolledProviderScope(container: container, child: const MyApp()));

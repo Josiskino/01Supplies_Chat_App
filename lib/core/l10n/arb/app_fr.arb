@@ -459,6 +459,8 @@
   "threadToolsMore": "Plus d’options",
   "threadToolsSaveFailed": "Impossible d’enregistrer sur cet appareil.",
   "threadToolsAgent": "Agent assigné",
+  "inboxChatUnavailable": "Support et messages directs indisponibles · Toucher pour réessayer",
+  "inboxWattisendOffline": "Wattisend hors connexion · Toucher pour réessayer",
   "inboxSupportTab": "Support",
   "inboxDirectTab": "Direct",
   "inboxUnreadMessages": "Messages non lus",
@@ -568,6 +570,7 @@
   "chatImageSave": "Télécharger l’image",
   "chatImageRetry": "Télécharger",
   "settingsAutoSavePhotos": "Enregistrer les photos reçues",
+  "settingsDiscussionSounds": "Sons des discussions",
   "profilePhotoViewLabel": "Voir la photo de profil de {name}",
   "@profilePhotoViewLabel": {
     "placeholders": {

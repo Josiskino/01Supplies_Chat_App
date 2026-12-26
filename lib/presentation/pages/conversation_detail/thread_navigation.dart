@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/constants/app_ui_route.dart';
+import '../../../core/services/chat_sounds.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../search/search_screen.dart';
 import 'widgets/thread_bars.dart';
@@ -47,6 +48,7 @@ mixin ThreadNavigation<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   bool seeking = false;
   int _navigation = 0;
   String? _lastSeenId;
+  String? _lastIncomingId;
   SearchSelection? searchHits;
   Timer? _highlightTimer;
 
@@ -60,6 +62,7 @@ mixin ThreadNavigation<W extends ConsumerStatefulWidget> on ConsumerState<W> {
   void trackMessages(int unread) {
     final source = threadItems;
     if (source.isEmpty) return;
+    _announceArrival(source);
     if (!initialPositionSet) {
       initialPositionSet = true;
       _lastSeenId = source.last.id;
@@ -93,6 +96,22 @@ mixin ThreadNavigation<W extends ConsumerStatefulWidget> on ConsumerState<W> {
       reachedLatest = false;
     }
     _unreadCount += arrivals.length;
+  }
+
+  /// Sounds when a message of the contact is added at the newest end. Followed
+  /// apart from [_lastSeenId], which a message still being sent can hold.
+  void _announceArrival(List<ThreadItem> source) {
+    final latest = source.lastIndexWhere((m) => m.incoming);
+    if (latest < 0 || source[latest].id == _lastIncomingId) return;
+    final previous = _lastIncomingId;
+    _lastIncomingId = source[latest].id;
+    // Opening the thread, or a first page read again from elsewhere.
+    if (!initialPositionSet) return;
+    final added = previous == null
+        // Older pages also bring messages, but never at the end.
+        ? latest == source.length - 1
+        : source.take(latest).any((m) => m.id == previous);
+    if (added) ChatSounds.shared.play(ChatSound.received);
   }
 
   Future<void> _openAtUnread(

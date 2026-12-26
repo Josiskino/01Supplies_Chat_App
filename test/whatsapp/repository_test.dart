@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supplies_chat_app/core/services/chat_sounds.dart';
 import 'package:supplies_chat_app/core/services/wattisend_session.dart';
 import 'package:supplies_chat_app/core/services/whatsapp_updates.dart';
 import 'package:supplies_chat_app/core/utils/api_types.dart';
@@ -12,6 +13,8 @@ import 'package:supplies_chat_app/core/whatsapp/whatsapp_store.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
 import 'package:supplies_chat_app/presentation/pages/whatsapp/whatsapp_message_view.dart';
 import 'package:supplies_chat_app/presentation/shared/models/conversation_view_data.dart';
+
+import '../helpers/recorded_sounds.dart';
 
 /// Wattisend as the app sees it: one customer, whose messages are [messages].
 class FakeSession implements WattisendSession {
@@ -172,6 +175,22 @@ void main() {
 
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 400));
+
+  test('a message, a voice note and a reaction each have their sound', () async {
+    final sounds = recordSounds();
+    final repository = start(store());
+    await settle();
+    await repository.send('a', text: 'Bonjour');
+    final note = File('${root.path}/note.m4a')..writeAsBytesSync([1]);
+    await repository.send('a', type: 'voice', path: note.path);
+    await repository.send('a', reactTo: 'first', emoji: '👍');
+    expect(sounds, [ChatSound.sent, ChatSound.voiceSent, ChatSound.reaction]);
+    await settle();
+    session.online = false;
+    await repository.send('a', text: 'Encore');
+    await settle();
+    expect(sounds.skip(3), [ChatSound.sent, ChatSound.failed]);
+  });
 
   /// On a busy machine the disk takes longer than [settle]: waits for the
   /// result itself, and still fails when it never comes.

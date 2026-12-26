@@ -114,7 +114,10 @@ class WhatsAppUnavailable extends StatelessWidget {
 /// The stored conversations stay readable; one grey line says that new ones
 /// will wait.
 class WhatsAppOfflineLine extends StatelessWidget {
-  const WhatsAppOfflineLine({super.key, required this.onRetry});
+  const WhatsAppOfflineLine({super.key, required this.onRetry, this.label});
+
+  /// What is out of reach, where several sources share the list.
+  final String? label;
 
   final VoidCallback onRetry;
 
@@ -127,17 +130,23 @@ class WhatsAppOfflineLine extends StatelessWidget {
     return InkWell(
       onTap: onRetry,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: DesignTokens.spaceS),
+        padding: const EdgeInsets.symmetric(
+          vertical: DesignTokens.spaceS,
+          horizontal: DesignTokens.spaceL,
+        ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(Icons.cloud_off_outlined, size: 14, color: muted),
             const SizedBox(width: 6),
-            Text(
-              'Hors connexion · Toucher pour réessayer',
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: muted),
+            Flexible(
+              child: Text(
+                label ?? 'Hors connexion · Toucher pour réessayer',
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: muted),
+              ),
             ),
           ],
         ),

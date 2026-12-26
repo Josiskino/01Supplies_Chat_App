@@ -21,6 +21,7 @@ import '../../../core/constants/app_ui_route.dart';
 import '../../../core/providers/location/location_provider.dart';
 import '../../../core/providers/media/media_provider.dart';
 import '../../../core/providers/messaging/message_provider.dart';
+import '../../../core/services/chat_sounds.dart';
 import '../../../core/services/current_location_service.dart';
 import '../../../core/services/document_file_service.dart';
 import '../../../core/utils/chat_location_message.dart';
@@ -348,6 +349,7 @@ class _ConversationDetailScreenState
   Future<void> _react(ChatMessageData message, String? emoji) async {
     final value = emoji ?? message.reaction;
     if (value == null) return;
+    ChatSounds.shared.play(ChatSound.reaction);
     final ok = await ref
         .read(threadProvider(widget.conversationId).notifier)
         .react(message.id, value);

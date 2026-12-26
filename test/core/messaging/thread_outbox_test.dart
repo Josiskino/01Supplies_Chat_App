@@ -9,10 +9,12 @@ import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart
 import 'package:supplies_chat_app/core/providers/messaging/thread_snapshot_store.dart';
 import 'package:supplies_chat_app/core/providers/realtime/push_provider.dart';
 import 'package:supplies_chat_app/core/providers/realtime/realtime_provider.dart';
+import 'package:supplies_chat_app/core/services/chat_sounds.dart';
 import 'package:supplies_chat_app/core/services/message_events_service.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/conversation_list_entry.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
 
+import '../../helpers/recorded_sounds.dart';
 import 'document_send_test.dart' show FakeMedia, RecordingMessages;
 import 'thread_reliability_test.dart'
     show FakeEvents, FakeQueue, FakeReadNotifications, message;
@@ -131,6 +133,24 @@ void main() {
     messages.fail = false;
     expect(await thread.retryAttachment(failed.id), isTrue);
     expect(shown().map((m) => m.id), ['sent']);
+  });
+
+  test('a message sounds as it leaves, and when it could not', () async {
+    final sounds = recordSounds();
+    final thread = await setup();
+    thread.enqueueText('Hello');
+    expect(sounds, [ChatSound.sent], reason: 'heard with the bubble');
+    await settle();
+    expect(sounds, [ChatSound.sent]);
+  });
+
+  test('a message that did not leave says so', () async {
+    final sounds = recordSounds();
+    final thread = await setup();
+    messages.fail = true;
+    thread.enqueueText('Hello');
+    await settle();
+    expect(sounds, [ChatSound.sent, ChatSound.failed]);
   });
 
   test('a failed text goes away when its server echo arrives', () async {

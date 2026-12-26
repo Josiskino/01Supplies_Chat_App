@@ -1,5 +1,4 @@
-import 'package:flutter/cupertino.dart'
-    show CupertinoIcons, CupertinoSlidingSegmentedControl;
+import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,7 +26,6 @@ import 'package:supplies_chat_app/domain/repository/messaging/message_repository
 import 'package:supplies_chat_app/presentation/pages/conversation_detail/conversation_detail_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/conversations_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/widgets/conversation_row.dart';
-import 'package:supplies_chat_app/presentation/widgets/search/custom_search_bar.dart';
 
 import '../../core/messaging/thread_reliability_test.dart' as thread_fixtures;
 import '../../helpers/test_environment.dart';
@@ -185,13 +183,13 @@ void main() {
       );
 
       await launchInbox();
-      expect(rowIds(), ['order', 'express']);
+      expect(rowIds(), ['client', 'dm', 'express', 'order']);
       await tester.longPress(find.text('Nora'));
       await tester.pumpAndSettle();
       expect(find.byIcon(CupertinoIcons.pin_fill), findsOneWidget);
       await tester.tap(find.text('Épingler'));
       await tester.pumpAndSettle();
-      expect(rowIds(), ['express', 'order']);
+      expect(rowIds(), ['express', 'client', 'dm', 'order']);
       expect(find.byIcon(CupertinoIcons.pin_fill), findsOneWidget);
       expect(shortcut, findsOneWidget);
 
@@ -203,13 +201,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(shortcut, findsOneWidget);
 
-      await tester.tap(find.text('Direct'));
-      await tester.pumpAndSettle();
-      expect(shortcut, findsNothing);
-      expect(find.byIcon(CupertinoIcons.pin_fill), findsNothing);
-
       final router = await launchInbox();
-      expect(rowIds(), ['express', 'order']);
+      expect(rowIds(), ['express', 'client', 'dm', 'order']);
       await tester.tap(shortcut);
       await tester.pumpAndSettle();
       expect(find.text('express'), findsOneWidget);
@@ -222,7 +215,7 @@ void main() {
       await tester.tap(find.text('Désépingler'));
       await tester.pumpAndSettle();
       expect(shortcut, findsNothing);
-      expect(rowIds(), ['order', 'express']);
+      expect(rowIds(), ['client', 'dm', 'express', 'order']);
       await launchInbox();
       expect(find.byIcon(CupertinoIcons.pin_fill), findsNothing);
       expect(shortcut, findsNothing);
@@ -230,7 +223,7 @@ void main() {
   );
 
   for (final platform in [AppPlatform.android, AppPlatform.ios]) {
-    testWidgets('${platform.name} routes a client ticket through Direct', (
+    testWidgets('${platform.name} opens a client ticket from the single list', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(402, 874);
@@ -291,24 +284,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      final tabs = find.byType(CupertinoSlidingSegmentedControl<bool>);
-      expect(
-        tester.getTopLeft(find.byType(CustomSearchBar)).dy -
-            tester.getBottomLeft(tabs).dy,
-        12,
-      );
-      expect(find.text('Ama'), findsOneWidget);
-      expect(find.text('Nora'), findsOneWidget);
-      expect(find.text('Kofi'), findsNothing);
-      expect(find.byKey(const ValueKey('support-unread')), findsNothing);
-      expect(find.byKey(const ValueKey('direct-unread')), findsOneWidget);
-
-      await tester.tap(find.text('Direct'));
-      await tester.pumpAndSettle();
-      expect(find.text('Ama'), findsNothing);
-      expect(find.text('Nora'), findsNothing);
-      expect(find.text('Kofi'), findsOneWidget);
-      expect(find.text('Real Driver'), findsOneWidget);
+      // One list, whatever each conversation is.
+      for (final name in ['Ama', 'Nora', 'Kofi', 'Real Driver']) {
+        expect(find.text(name), findsOneWidget);
+      }
+      expect(find.text('Support · '), findsNWidgets(2));
+      expect(find.text('Direct · '), findsNWidgets(2));
 
       await tester.enterText(find.byType(TextField), 'request FROM KOFI');
       await tester.pumpAndSettle();
