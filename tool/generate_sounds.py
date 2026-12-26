@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the short sounds of a discussion into assets/sounds.
+"""Draws the short sounds of a discussion into assets/sounds, and the ringtone
+of message notifications where Android and iOS look for it.
 
 They are synthesized here, so 01 Chat owns them and needs no audio licence.
 Standard library only: python3 tool/generate_sounds.py
@@ -11,7 +12,8 @@ import pathlib
 import wave
 
 RATE = 44100
-OUT = pathlib.Path(__file__).resolve().parent.parent / "assets" / "sounds"
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+OUT = ROOT / "assets" / "sounds"
 
 
 def tone(start, length, low, high=None, level=1.0, decay=5.0, body=0.18):
@@ -71,14 +73,41 @@ SOUNDS = {
 }
 
 
+# The app is closed: heard from a pocket, and known as 01 Chat among the other
+# apps. A quick call of three notes, then its answer, higher and left ringing.
+# The phone plays it, not the app: Android keeps the sound of a channel for
+# ever, so a new melody needs a new channel (push_local_notifications.dart).
+RINGTONE = (
+    [
+        tone(0, 0.22, 784, decay=4, body=0.4),
+        tone(0.11, 0.22, 1047, decay=4, body=0.4),
+        tone(0.22, 0.42, 1319, decay=4, body=0.4),
+        tone(0.52, 0.24, 1175, decay=4, body=0.4),
+        tone(0.64, 0.85, 1568, decay=5, body=0.4),
+        tone(0.64, 0.85, 784, level=0.35, decay=5, body=0.4),
+    ],
+    0.9,
+)
+RINGTONE_FILES = (
+    ROOT / "android/app/src/main/res/raw/chat_message.wav",
+    ROOT / "ios/Runner/chat_message.wav",
+)
+
+
+def write(path, notes, peak):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes(render(notes, peak).tobytes())
+
+
 def main():
-    OUT.mkdir(parents=True, exist_ok=True)
     for name, (notes, peak) in SOUNDS.items():
-        with wave.open(str(OUT / f"{name}.wav"), "wb") as file:
-            file.setnchannels(1)
-            file.setsampwidth(2)
-            file.setframerate(RATE)
-            file.writeframes(render(notes, peak).tobytes())
+        write(OUT / f"{name}.wav", notes, peak)
+    for path in RINGTONE_FILES:
+        write(path, *RINGTONE)
 
 
 if __name__ == "__main__":

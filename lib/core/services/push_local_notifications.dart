@@ -28,6 +28,17 @@ String pushNotificationKey(PushMessage message) {
       '${message.data['type']}:${message.data['conversationId']}:${message.data['createdAt']}';
 }
 
+/// Messages ring with the melody of 01 Chat (`tool/generate_sounds.py`).
+///
+/// Android keeps the sound of a channel for ever: another melody needs another
+/// id here, and the previous one in [_formerMessageChannel].
+const _messageChannel = '01chat_messages_v2';
+const _formerMessageChannel = '01chat_messages';
+const _messageSound = RawResourceAndroidNotificationSound('chat_message');
+
+/// Same file in the iOS app; Wattisend names it in its notifications.
+const _messageSoundOnIos = 'chat_message.wav';
+
 class NativePushLocalNotifications implements PushLocalNotifications {
   NativePushLocalNotifications({this.picture = downloadPushPicture});
 
@@ -75,19 +86,42 @@ class NativePushLocalNotifications implements PushLocalNotifications {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    for (final channel in const [
-      AndroidNotificationChannel(
+    if (android == null) return;
+    await android.createNotificationChannel(
+      const AndroidNotificationChannel(
         '01supplies_default',
         'Notifications',
         importance: Importance.high,
       ),
+    );
+    await _createMessageChannel(android);
+  }
+
+  /// Someone who had silenced the messages in the settings of the phone does
+  /// not hear them ring again because the channel changed.
+  static Future<void> _createMessageChannel(
+    AndroidFlutterLocalNotificationsPlugin android,
+  ) async {
+    AndroidNotificationChannel? former;
+    try {
+      former = (await android.getNotificationChannels())
+          ?.where((channel) => channel.id == _formerMessageChannel)
+          .firstOrNull;
+    } catch (_) {
+      // Unreadable settings: the messages ring.
+    }
+    await android.createNotificationChannel(
       AndroidNotificationChannel(
-        '01chat_messages',
+        _messageChannel,
         'Messages',
-        importance: Importance.high,
+        description: 'Messages 01 Chat',
+        importance: former?.importance ?? Importance.high,
+        playSound: former?.playSound ?? true,
+        sound: _messageSound,
       ),
-    ]) {
-      await android?.createNotificationChannel(channel);
+    );
+    if (former != null) {
+      await android.deleteNotificationChannel(_formerMessageChannel);
     }
   }
 
@@ -131,14 +165,19 @@ class NativePushLocalNotifications implements PushLocalNotifications {
       message.body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          '01chat_messages',
+          _messageChannel,
           'Messages',
           channelDescription: 'Messages 01 Chat',
+          sound: _messageSound,
           importance: Importance.high,
           priority: Priority.high,
           icon: 'ic_stat_chat',
         ),
-        iOS: DarwinNotificationDetails(presentAlert: true, presentSound: true),
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentSound: true,
+          sound: _messageSoundOnIos,
+        ),
       ),
       payload: jsonEncode(message.data),
     );
@@ -149,9 +188,10 @@ class NativePushLocalNotifications implements PushLocalNotifications {
     AndroidBitmap<Object>? largeIcon,
     bool silent = false,
   }) => AndroidNotificationDetails(
-    '01chat_messages',
+    _messageChannel,
     'Messages',
     channelDescription: 'Messages 01 Chat',
+    sound: _messageSound,
     importance: Importance.high,
     priority: Priority.high,
     icon: 'ic_stat_chat',

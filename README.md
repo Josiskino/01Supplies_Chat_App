@@ -101,6 +101,24 @@ enregistrements et des appels. Sur ordinateur, `audioplayers` les joue.
 Les fichiers de `assets/sounds` sont dessinés par `python3 tool/generate_sounds.py` :
 modifier le script, le relancer, et ne pas y copier les sons d'une autre app.
 
+### Sonnerie des messages, app fermée
+
+Une notification de message sonne avec la mélodie de 01 Chat, `chat_message.wav`,
+dessinée par le même script pour Android (`res/raw`) et iOS (`Runner`). C'est le
+téléphone qui la joue : elle suit son volume, son mode silencieux et ses réglages.
+Une discussion en sourdine n'affiche rien et ne sonne donc pas ; l'image qui
+complète une notification déjà affichée ne fait pas sonner une deuxième fois.
+
+- **Android.** L'app affiche elle-même les messages, dans le canal
+  `01chat_messages_v2`. Android garde le son d'un canal pour toujours : pour
+  changer la mélodie, il faut un nouvel identifiant de canal
+  (`push_local_notifications.dart`). Le nouveau reprend le réglage de l'ancien,
+  pour ne pas refaire sonner quelqu'un qui l'avait coupé.
+- **iOS.** Le serveur qui envoie nomme le son dans `aps.sound`. Wattisend envoie
+  `chat_message.wav` ; l'API 01Supplies envoie encore `default`, le son du
+  téléphone. Une version de l'app sans le fichier joue le son du téléphone.
+- Les autres notifications (`01supplies_default`) gardent le son du téléphone.
+
 ## Conversations Wattisend (WhatsApp)
 
 L'app écrit « Wattisend » ; « WhatsApp » reste le nom du canal du client
