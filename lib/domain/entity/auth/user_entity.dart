@@ -57,9 +57,12 @@ class UserEntity {
   /// Un compte de service peut n'avoir ni prénom ni nom ; afficher une chaîne
   /// vide dans le fil de discussion serait pire qu'une adresse.
   String get displayName {
-    final full = '$firstName $lastName'.trim();
+    final full = fullName;
     return full.isEmpty ? email : full;
   }
+
+  /// First and last name; empty for a service account that has none.
+  String get fullName => '$firstName $lastName'.trim();
 
   /// Initiales pour l'avatar de repli.
   String get initials {

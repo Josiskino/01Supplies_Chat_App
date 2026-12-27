@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show HttpClient;
+
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:flutter/foundation.dart';
@@ -41,6 +42,7 @@ final wattisendSessionProvider = Provider.autoDispose<WattisendSession?>((ref) {
     ref.watch(wattisendDioProvider),
     ref.watch(whatsappUpdatesProvider),
     () => ref.mounted && ref.read(currentUserProvider)?.id == owner,
+    name: () => ref.mounted ? ref.read(currentUserProvider)?.fullName : null,
   );
   ref.onDispose(session.dispose);
   return session;
@@ -65,6 +67,7 @@ class WattisendSession {
     this._dio,
     this._updates,
     this._current, {
+    this.name,
     this.socketFactory = io.io,
     this.socketRetry = const Duration(seconds: 30),
   });
@@ -75,6 +78,9 @@ class WattisendSession {
   final Dio _dio;
   final WhatsAppUpdates _updates;
   final bool Function() _current;
+
+  /// How the agent is called in 01 Chat; Wattisend only knows their address.
+  final String? Function()? name;
   final _changes = StreamController<Set<String>>.broadcast();
   final _cancel = CancelToken();
   Set<String> permissions = const {};
@@ -154,6 +160,7 @@ class WattisendSession {
       if (grants is! List || !grants.contains('read')) return _revoke();
       permissions = Set.unmodifiable(grants.whereType<String>());
       _changes.add(permissions);
+      _introduce(me.data!);
       if (me.data?['socket_io'] == true) {
         _socket ??= _openSocket();
         _renewal?.cancel();
@@ -166,6 +173,19 @@ class WattisendSession {
     } catch (_) {
       _revoke(unavailable: true);
     }
+  }
+
+  /// Said once per session, even when it is refused.
+  String? _introduced;
+
+  /// Colleagues read this name on the messages of the agent.
+  void _introduce(ConnectJson me) {
+    final name = this.name?.call()?.trim() ?? '';
+    // An earlier server does not know names.
+    if (name.isEmpty || !me.containsKey('name') || me['name'] == name) return;
+    if (_introduced == name) return;
+    _introduced = name;
+    unawaited(_send('me', data: {'name': name}));
   }
 
   /// Back in front. A connection the system froze in the background still looks

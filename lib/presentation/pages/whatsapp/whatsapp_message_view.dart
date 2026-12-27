@@ -30,6 +30,7 @@ class WhatsAppMessageView {
     required this.repository,
     required this.thread,
     required this.customer,
+    this.me,
   }) : _rows = repository.thread(thread)?.items ?? const [] {
     // Newest first: the first reaction met from each side is the current one.
     final seen = <(Object?, Object?)>{};
@@ -48,6 +49,9 @@ class WhatsAppMessageView {
   final WhatsAppRepository repository;
   final String thread;
   final String customer;
+
+  /// The agent signed in here, as their colleagues read them.
+  final String? me;
   final List<WhatsAppRow> _rows;
   final _reactions = <String, Set<String>>{};
   final _mine = <String, String>{};
@@ -58,10 +62,35 @@ class WhatsAppMessageView {
       if (row['type'] != 'reaction') row,
   ];
 
+  /// The author of [id] as a reply to it quotes them.
+  String? authorOf(String id) {
+    final row = _rows.where((row) => row['id'] == id).firstOrNull;
+    return row == null ? null : _author(row);
+  }
+
   String? reactionFromTeam(String message) => _mine[message];
 
   /// How the automatic answers of Wattisend are signed.
   static const assistantName = 'IA Wattisend';
+
+  /// Someone of the team Wattisend cannot name: they wrote on the phone of the
+  /// line, or left.
+  static const teamName = 'Équipe';
+
+  static bool _isMine(WhatsAppRow row) =>
+      row['local'] != null || (row['sender'] as Map?)?['mine'] == true;
+
+  /// Who signs a message, above its bubble.
+  String _signature(WhatsAppRow row) {
+    if (row['direction'] == 'inbound') return customer;
+    if (isAssistant(row)) return assistantName;
+    if (_isMine(row)) return me ?? 'Vous';
+    final name = (row['sender'] as Map?)?['name']?.toString().trim() ?? '';
+    return name.isEmpty ? teamName : name;
+  }
+
+  /// The same person, seen from here: in quotes and in the search.
+  String _author(WhatsAppRow row) => _isMine(row) ? 'Vous' : _signature(row);
 
   static bool isAssistant(WhatsAppRow row) => row['author'] == 'ai';
 
@@ -91,18 +120,17 @@ class WhatsAppMessageView {
         : _rows.where((other) => other['id'] == row['reply_to']).firstOrNull;
     return ChatMessageData(
       id: id,
-      // The assistant and the team are two authors on the same side.
+      // The assistant and each colleague are authors of their own, on the same
+      // side.
       senderId: inbound
           ? 'customer'
           : isAssistant(row)
           ? 'ai'
-          : 'team',
+          : _isMine(row)
+          ? 'me'
+          : 'team:${(row['sender'] as Map?)?['id'] ?? ''}',
       isMine: !inbound,
-      senderName: inbound
-          ? customer
-          : isAssistant(row)
-          ? assistantName
-          : null,
+      senderName: _signature(row),
       edited: row['edited_at'] != null,
       sentAt: at,
       timeLabel: at == null ? '' : ChatDateFormatter.timeLabel(at),
@@ -114,11 +142,7 @@ class WhatsAppMessageView {
           ? null
           : ChatReplyPreview(
               messageId: original['id'] as String,
-              author: original['direction'] != 'outbound'
-                  ? customer
-                  : isAssistant(original)
-                  ? assistantName
-                  : 'Vous',
+              author: _author(original),
               text: summary(original),
               isVoice: _isVoice(original),
             ),
@@ -310,17 +334,11 @@ class WhatsAppMessageView {
         entity(
           row,
           path: repository.file(row['id'] as String),
-          sender: _author(
-            row['direction'] == 'inbound'
-                ? customer
-                : isAssistant(row)
-                ? assistantName
-                : 'Vous',
-          ),
+          sender: _user(_author(row)),
         ),
   ];
 
-  static UserEntity _author(String name) => UserEntity(
+  static UserEntity _user(String name) => UserEntity(
     id: name,
     email: '',
     firstName: name,

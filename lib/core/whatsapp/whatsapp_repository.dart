@@ -776,6 +776,9 @@ class WhatsAppRepository extends ChangeNotifier {
       'local': 'sending',
       'request_id': id,
       'direction': 'outbound',
+      'author': 'team',
+      // Kept once sent, until the server says it too.
+      'sender': {'mine': true},
       'type': kind,
       'text': preview ?? text,
       'reply_to': replyTo,
