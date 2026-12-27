@@ -1066,11 +1066,24 @@ class AppLocalizationsFr extends AppLocalizations {
   String get composeToolsContact => 'Contact';
 
   @override
-  String get composeToolsContactHint =>
-      'Choisissez les coordonnées à insérer dans votre message.';
+  String get composeToolsNoContact => 'Aucun contact à envoyer';
 
   @override
-  String get composeToolsNoContact => 'Aucune coordonnée disponible';
+  String get contactCardTitle => 'Envoyer un contact';
+
+  @override
+  String get contactCardChooseNumber => 'Choisissez le numéro à envoyer';
+
+  @override
+  String get contactCardMessage => 'Message';
+
+  @override
+  String get contactCardCall => 'Appeler';
+
+  @override
+  String contactCardNumbers(int count) {
+    return '$count numéros';
+  }
 
   @override
   String get composeToolsLive => 'Position en direct';
@@ -1476,7 +1489,7 @@ class AppLocalizationsFr extends AppLocalizations {
   String get contactsFilterDrivers => 'Livreurs';
 
   @override
-  String get contactsFilterVendors => 'Vendeurs';
+  String get contactsFilterVendors => 'Partenaires';
 
   @override
   String get contactsFilterClients => 'Clients';
@@ -1485,10 +1498,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get contactsKindDriver => 'Livreur';
 
   @override
-  String get contactsKindVendor => 'Vendeur';
+  String get contactsKindVendor => 'Partenaire';
 
   @override
   String get contactsKindClient => 'Client';
+
+  @override
+  String get contactsKindWattisend => 'Wattisend';
 
   @override
   String get contactsNoResultTitle => 'Aucun contact trouvé';

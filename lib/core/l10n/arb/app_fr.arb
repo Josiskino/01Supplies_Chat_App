@@ -504,8 +504,20 @@
   "composeToolsThanksKey": "/merci",
   "composeToolsThanks": "Merci pour votre retour. Bonne journée !",
   "composeToolsContact": "Contact",
-  "composeToolsContactHint": "Choisissez les coordonnées à insérer dans votre message.",
-  "composeToolsNoContact": "Aucune coordonnée disponible",
+  "composeToolsNoContact": "Aucun contact à envoyer",
+  "contactCardTitle": "Envoyer un contact",
+  "contactCardChooseNumber": "Choisissez le numéro à envoyer",
+  "contactCardMessage": "Message",
+  "contactCardCall": "Appeler",
+  "contactCardNumbers": "{count} numéros",
+  "@contactCardNumbers": {
+    "description": "Shown instead of the number when a contact has several",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "composeToolsLive": "Position en direct",
   "composeToolsScan": "Scanner en PDF",
   "composeToolsScanFailed": "Impossible de préparer le PDF. Reprenez la photo.",
@@ -732,11 +744,12 @@
   "contactsSearchHint": "Nom, téléphone ou boutique",
   "contactsFilterAll": "Tous",
   "contactsFilterDrivers": "Livreurs",
-  "contactsFilterVendors": "Vendeurs",
+  "contactsFilterVendors": "Partenaires",
   "contactsFilterClients": "Clients",
   "contactsKindDriver": "Livreur",
-  "contactsKindVendor": "Vendeur",
+  "contactsKindVendor": "Partenaire",
   "contactsKindClient": "Client",
+  "contactsKindWattisend": "Wattisend",
   "contactsNoResultTitle": "Aucun contact trouvé",
   "contactsNoResultMessage": "Essayez un nom, un numéro ou une boutique.",
   "contactsUnavailableTitle": "Liste indisponible",

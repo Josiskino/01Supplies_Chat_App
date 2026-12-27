@@ -141,7 +141,7 @@ void main() {
           ),
         );
 
-        for (final label in ['Client', 'Livreur', 'Vendeur']) {
+        for (final label in ['Client', 'Livreur', 'Partenaire']) {
           final element = tester.element(find.text(label));
           final decoration =
               element.findAncestorWidgetOfExactType<DecoratedBox>()!.decoration
@@ -179,7 +179,7 @@ void main() {
     final ys = [for (final n in names) tester.getTopLeft(find.text(n)).dy];
     expect(ys, orderedEquals([...ys]..sort()));
     expect(find.text('Livreur'), findsOneWidget);
-    expect(find.text('Vendeur'), findsOneWidget);
+    expect(find.text('Partenaire'), findsOneWidget);
     expect(find.text('Client'), findsOneWidget);
     expect(find.text('Boutique Élégance'), findsOneWidget);
 

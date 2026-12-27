@@ -22,6 +22,7 @@ import '../../../core/services/current_location_service.dart';
 import '../../../core/services/document_file_service.dart';
 import '../../../core/services/wattisend_session.dart';
 import '../../../core/services/whatsapp_updates.dart';
+import '../../../core/utils/chat_contact_message.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../core/whatsapp/whatsapp_holder.dart';
@@ -42,6 +43,7 @@ import '../conversation_detail/forward_messages_screen.dart';
 import '../conversation_detail/photo_draft/photo_markup.dart';
 import '../conversation_detail/thread_media.dart';
 import '../conversation_detail/thread_navigation.dart';
+import '../conversation_detail/widgets/chat_contact_actions.dart';
 import '../conversation_detail/widgets/call_trace.dart';
 import '../conversation_detail/widgets/chat_bubble.dart';
 import '../conversation_detail/widgets/deleted_message.dart';
@@ -94,7 +96,6 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
   final _visibilityKey = Object();
   final _replyFocus = FocusNode();
   final _voiceGesture = VoiceCaptureGesture();
-  String? _contactDraft;
   ChatReplyPreview? _replyTo;
   bool _recording = false;
   bool _acting = false;
@@ -228,25 +229,28 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
   Future<bool> _sendText(String text) async {
     if (!_canSend || !_window) return false;
     final reply = _replyTo?.messageId;
-    final parts = text.split('\n');
-    final contact =
-        text == _contactDraft &&
-        parts.length == 2 &&
-        RegExp(r'^[+0-9() .-]+$').hasMatch(parts.last);
     ref.read(messageDraftProvider(threadId).notifier).set('');
-    _contactDraft = null;
+    setState(() => _replyTo = null);
+    unawaited(_repository.send(_id, text: text, replyTo: reply));
+    return true;
+  }
+
+  /// WhatsApp has contact cards of its own.
+  void _sendContact(ChatContact contact) {
+    if (!_canSend || !_window) return;
+    final reply = _replyTo?.messageId;
     setState(() => _replyTo = null);
     unawaited(
       _repository.send(
         _id,
-        text: contact ? '' : text,
         replyTo: reply,
-        attachment: contact
-            ? {'type': 'contact', 'name': parts.first, 'phone': parts.last}
-            : null,
+        attachment: {
+          'type': 'contact',
+          'name': contact.name,
+          'phone': contact.phones.first,
+        },
       ),
     );
-    return true;
   }
 
   Future<void> _sendFiles(
@@ -796,6 +800,17 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
       onOpenLocation: preview
           ? null
           : (location) => _openLocation(location, actions),
+      onContact: preview
+          ? null
+          : (contact, action) => unawaited(
+              runChatContactAction(
+                context,
+                ref,
+                contact,
+                action,
+                currentThread: _id,
+              ),
+            ),
       onOpenGallery: preview
           ? null
           : (photos) => openThreadGallery(context, photos),
@@ -1112,15 +1127,13 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
                 _info['attachments'] == true &&
                 _repository.allows('send', attachment: true),
             initialText: ref.watch(messageDraftProvider(threadId)),
-            onContactDraft: (value) => _contactDraft = value,
-            onDraftChanged: (value) {
-              ref.read(messageDraftProvider(threadId).notifier).set(value);
-              if (value.trim() != _contactDraft) _contactDraft = null;
-            },
+            onDraftChanged: (value) =>
+                ref.read(messageDraftProvider(threadId).notifier).set(value),
             onTyping: (typing) {
               if (typing) _repository.seen(_id, typing: true);
             },
             onSend: _window ? _sendText : null,
+            onSendContact: _window ? _sendContact : null,
           ),
       ],
     );

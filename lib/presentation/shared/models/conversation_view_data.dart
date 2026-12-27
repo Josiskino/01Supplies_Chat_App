@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import '../../../domain/entity/auth/user_entity.dart';
 import '../../../domain/entity/auth/user_role.dart';
 import '../../../core/utils/chat_date_formatter.dart';
+import '../../../core/utils/chat_contact_message.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../domain/entity/messaging/message_attachment_entity.dart';
 import '../../../domain/entity/messaging/message_entity.dart';
@@ -310,6 +311,11 @@ class ChatMessageData {
       ? null
       : ChatLocation.tryParse(text);
 
+  /// Contact cards shared by this message, empty for any other message.
+  List<ChatContact> get contacts => isVoice || hasAttachments || hasDocuments
+      ? const []
+      : ChatContact.parse(text);
+
   /// Projette un message de l'API dans le modèle de vue du fil.
   ///
   /// [currentUserId] décide de la propriété du message. Comparé à l'identifiant et non
@@ -387,10 +393,11 @@ class ChatMessageData {
               author: DemoData.enabled
                   ? (isMine ? (peerName ?? '') : DemoData.agentName)
                   : (message.replyToAuthor ?? ''),
-              // A quoted location reads as its label, not as a raw link.
-              text: ChatLocation.isLocationMessage(message.replyToContent)
-                  ? '${ChatLocation.marker} ${ChatLocation.label}'
-                  : message.replyToContent ?? '',
+              // A quoted location or contact reads as its label.
+              text:
+                  chatCardLabel(message.replyToContent) ??
+                  message.replyToContent ??
+                  '',
             ),
       attachments: images,
       documents: documents,

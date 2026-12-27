@@ -1,11 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../config/theme/design_tokens.dart';
-import '../../../../core/providers/directory/directory_provider.dart';
 import '../../../../core/utils/localization_helper.dart';
-import '../../../../domain/entity/directory/contact_directory.dart';
-import '../../../widgets/search/custom_search_bar.dart';
 
 /// Apply an insertion to the selection captured before a sheet took focus.
 TextEditingValue insertDraft(
@@ -101,94 +96,6 @@ class ComposerSuggestions extends StatelessWidget {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-/// Only the explicitly chosen contact detail is inserted. Sending remains
-/// a separate action, so no other phone number or private note is shared.
-class ComposerContactSheet extends ConsumerStatefulWidget {
-  const ComposerContactSheet({super.key});
-
-  @override
-  ConsumerState<ComposerContactSheet> createState() =>
-      _ComposerContactSheetState();
-}
-
-class _ComposerContactSheetState extends ConsumerState<ComposerContactSheet> {
-  String _query = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = LocalizationHelper.of(context);
-    final directory = ref.watch(contactDirectoryProvider);
-    final contacts = ContactDirectory.filter(directory.contacts, query: _query);
-    final rows = [
-      for (final contact in contacts)
-        for (final detail in {...contact.phones, ?contact.email})
-          if (detail.trim().isNotEmpty)
-            (name: contact.name, detail: detail.trim()),
-    ];
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: Column(
-          children: [
-            CustomSearchBar(
-              hintText: l10n.contactsSearchHint,
-              onChanged: (query) => setState(() => _query = query),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(DesignTokens.spaceM),
-              child: Text(
-                l10n.composeToolsContactHint,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-            Expanded(
-              child: rows.isEmpty
-                  ? Center(
-                      child: directory.isLoading
-                          ? const CircularProgressIndicator()
-                          : directory.unavailable.isNotEmpty
-                          ? TextButton(
-                              onPressed: () => ref
-                                  .read(directorySourcesProvider.notifier)
-                                  .refresh(),
-                              child: Text(l10n.retry),
-                            )
-                          : Text(l10n.composeToolsNoContact),
-                    )
-                  : ListView.builder(
-                      keyboardDismissBehavior:
-                          ScrollViewKeyboardDismissBehavior.onDrag,
-                      itemCount: rows.length,
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        return ListTile(
-                          leading: Icon(
-                            row.detail.contains('@')
-                                ? Icons.alternate_email
-                                : Icons.phone_outlined,
-                          ),
-                          title: Text(
-                            row.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(row.detail),
-                          onTap: () => Navigator.of(
-                            context,
-                          ).pop('${row.name}\n${row.detail}'),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
       ),
     );
   }

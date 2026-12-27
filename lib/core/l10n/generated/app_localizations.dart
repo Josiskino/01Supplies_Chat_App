@@ -2000,17 +2000,41 @@ abstract class AppLocalizations {
   /// **'Contact'**
   String get composeToolsContact;
 
-  /// No description provided for @composeToolsContactHint.
-  ///
-  /// In fr, this message translates to:
-  /// **'Choisissez les coordonnées à insérer dans votre message.'**
-  String get composeToolsContactHint;
-
   /// No description provided for @composeToolsNoContact.
   ///
   /// In fr, this message translates to:
-  /// **'Aucune coordonnée disponible'**
+  /// **'Aucun contact à envoyer'**
   String get composeToolsNoContact;
+
+  /// No description provided for @contactCardTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer un contact'**
+  String get contactCardTitle;
+
+  /// No description provided for @contactCardChooseNumber.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisissez le numéro à envoyer'**
+  String get contactCardChooseNumber;
+
+  /// No description provided for @contactCardMessage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Message'**
+  String get contactCardMessage;
+
+  /// No description provided for @contactCardCall.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appeler'**
+  String get contactCardCall;
+
+  /// Shown instead of the number when a contact has several
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} numéros'**
+  String contactCardNumbers(int count);
 
   /// No description provided for @composeToolsLive.
   ///
@@ -2759,7 +2783,7 @@ abstract class AppLocalizations {
   /// No description provided for @contactsFilterVendors.
   ///
   /// In fr, this message translates to:
-  /// **'Vendeurs'**
+  /// **'Partenaires'**
   String get contactsFilterVendors;
 
   /// No description provided for @contactsFilterClients.
@@ -2777,7 +2801,7 @@ abstract class AppLocalizations {
   /// No description provided for @contactsKindVendor.
   ///
   /// In fr, this message translates to:
-  /// **'Vendeur'**
+  /// **'Partenaire'**
   String get contactsKindVendor;
 
   /// No description provided for @contactsKindClient.
@@ -2785,6 +2809,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Client'**
   String get contactsKindClient;
+
+  /// No description provided for @contactsKindWattisend.
+  ///
+  /// In fr, this message translates to:
+  /// **'Wattisend'**
+  String get contactsKindWattisend;
 
   /// No description provided for @contactsNoResultTitle.
   ///

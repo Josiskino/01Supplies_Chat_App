@@ -11,6 +11,7 @@ import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/platform/app_platform.dart';
 import 'package:supplies_chat_app/core/platform/platform_ui_provider.dart';
 import 'package:supplies_chat_app/core/providers/directory/directory_provider.dart';
+import 'package:supplies_chat_app/core/providers/directory/shareable_contacts_provider.dart';
 import 'package:supplies_chat_app/domain/entity/directory/directory_contact_entity.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_attachment_entity.dart';
 import 'package:supplies_chat_app/domain/entity/messaging/message_entity.dart';
@@ -99,16 +100,15 @@ void main() {
       ProviderScope(
         overrides: [
           appPlatformProvider.overrideWithValue(AppPlatform.android),
-          contactDirectoryProvider.overrideWithValue(
+          shareableContactsProvider.overrideWithValue(
             const ContactDirectoryView(
               contacts: [
                 DirectoryContactEntity(
                   key: 'a',
                   name: 'Amélie',
-                  phones: ['+228 11', '+228 22'],
+                  phones: ['+228 90 11 11 11', '+228 90 22 22 22'],
                   email: 'other@example.test',
                 ),
-                DirectoryContactEntity(key: 'b', name: 'Bob'),
               ],
             ),
           ),
@@ -125,6 +125,7 @@ void main() {
                   sent.add(text);
                   return true;
                 },
+                onSendContact: (contact) => sent.add(contact.encode()),
                 onPickImages: (_) {},
                 onPickVideo: (_) {},
                 onPickDocument: (_) {},
@@ -186,33 +187,33 @@ void main() {
     expect(find.byTooltip('Clavier'), findsOneWidget);
   });
 
-  testWidgets(
-    'contact picker inserts only the chosen number, without sending',
-    (tester) async {
-      final sent = <String>[];
-      await pump(tester, sent);
-      await tester.enterText(find.byType(TextField), 'Contact : ');
-      await tester.tap(find.byTooltip('Ajouter une pièce jointe'));
-      await tester.pumpAndSettle();
-      expect(find.text('Scanner en PDF'), findsOneWidget);
-      expect(find.text('Position en direct'), findsOneWidget);
-      await tester.tap(find.text('Contact'));
-      await tester.pumpAndSettle();
-      expect(find.text('Bob'), findsNothing);
-      await tester.tap(find.text('+228 22'));
-      await tester.pumpAndSettle();
-      final draft = tester
-          .widget<TextField>(find.byType(TextField))
-          .controller!;
-      expect(draft.text, 'Contact : Amélie\n+228 22');
-      expect(sent, isEmpty);
-      await tester.tap(find.byTooltip('Ajouter une pièce jointe'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Position en direct'));
-      await tester.pumpAndSettle();
-      expect(sent, ['live']);
-    },
-  );
+  testWidgets('a contact leaves as a card and the draft stays', (tester) async {
+    final sent = <String>[];
+    await pump(tester, sent);
+    await tester.enterText(find.byType(TextField), 'Contact : ');
+    await tester.tap(find.byTooltip('Ajouter une pièce jointe'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scanner en PDF'), findsOneWidget);
+    expect(find.text('Position en direct'), findsOneWidget);
+    await tester.tap(find.text('Contact'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Amélie'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+228 90 22 22 22'));
+    await tester.pumpAndSettle();
+    expect(sent, isEmpty);
+    await tester.tap(find.text('Envoyer'));
+    await tester.pumpAndSettle();
+    final draft = tester.widget<TextField>(find.byType(TextField)).controller!;
+    expect(draft.text, 'Contact : ');
+    expect(sent, ['👤 Amélie\n+228 90 22 22 22']);
+    sent.clear();
+    await tester.tap(find.byTooltip('Ajouter une pièce jointe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Position en direct'));
+    await tester.pumpAndSettle();
+    expect(sent, ['live']);
+  });
 
   test(
     'forwarding accepts available private documents, videos and voice notes only',

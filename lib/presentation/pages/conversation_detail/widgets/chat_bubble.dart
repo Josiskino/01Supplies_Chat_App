@@ -9,7 +9,9 @@ import '../../../../core/l10n/generated/app_localizations.dart';
 import '../../../../core/utils/chat_formatting.dart';
 import '../../../../core/utils/chat_link.dart';
 import '../../../../core/utils/chat_message_links.dart';
+import '../../../../core/utils/chat_contact_message.dart';
 import '../../../../core/utils/chat_location_message.dart';
+import '../../../widgets/chat/chat_contact_card.dart';
 import '../../../widgets/chat/chat_location_widgets.dart';
 import '../../../desktop/widgets/presence_avatar.dart';
 import '../../../widgets/profile_photo/tappable_avatar.dart';
@@ -55,6 +57,7 @@ class ChatBubble extends StatelessWidget {
     this.onOpenDocument,
     this.onSaveDocument,
     this.onOpenLocation,
+    this.onContact,
     this.uploadProgress,
     this.contactName = '',
     this.avatarTappable = true,
@@ -104,6 +107,9 @@ class ChatBubble extends StatelessWidget {
   /// the context menu preview).
   final ValueChanged<ChatLocation>? onOpenLocation;
 
+  /// Buttons of a contact card; null leaves them inert.
+  final void Function(ChatContact contact, ChatContactAction action)? onContact;
+
   /// Upload progress of a pending outgoing attachment.
   final ValueListenable<double>? uploadProgress;
 
@@ -143,6 +149,7 @@ class ChatBubble extends StatelessWidget {
               .trim()
         : message.timeLabel;
     final location = message.location;
+    final contacts = message.contacts;
     final choices = message.choices;
     final links = location == null && !message.isVoice && !message.isTyping
         ? ChatLink.extract(message.text).toList(growable: false)
@@ -350,6 +357,8 @@ class ChatBubble extends StatelessWidget {
                               ? const EdgeInsets.fromLTRB(3, 3, 3, 7)
                               : location != null
                               ? const EdgeInsets.fromLTRB(4, 4, 4, 6)
+                              : contacts.isNotEmpty
+                              ? const EdgeInsets.fromLTRB(4, 4, 4, 0)
                               : EdgeInsets.symmetric(
                                   horizontal: DesignTokens.spaceM + 2,
                                   vertical: message.isVoice
@@ -423,6 +432,19 @@ class ChatBubble extends StatelessWidget {
                                   onLongPress: onOpenLocation == null
                                       ? null
                                       : () => onOpenLocation!(location),
+                                )
+                              else if (contacts.isNotEmpty)
+                                ChatContactCards(
+                                  contacts: contacts,
+                                  textColor: foreground,
+                                  meta: timeLabel.isEmpty
+                                      ? null
+                                      : _BubbleTime(
+                                          label: timeLabel,
+                                          status: status,
+                                          foreground: foreground,
+                                        ),
+                                  onAction: onContact,
                                 )
                               else if (message.isVoice)
                                 VoiceNoteBubble(

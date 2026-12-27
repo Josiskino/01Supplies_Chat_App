@@ -47,6 +47,7 @@ import 'contact_info_screen.dart';
 import 'thread_media.dart';
 import 'thread_header_name.dart';
 import 'widgets/call_trace.dart';
+import 'widgets/chat_contact_actions.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/deleted_message.dart';
 import 'widgets/message_selection.dart';
@@ -1433,6 +1434,7 @@ class _ConversationDetailScreenState
                     _sendFiles(paths, MessageType.image, content: caption),
                 onPickDocument: _sendDocument,
                 onPickVideo: (file) => _sendDocument(file, isVideo: true),
+                onSendContact: (contact) => _send(contact.encode()),
                 onShareLiveLocation:
                     _live == null &&
                         ref.read(currentLocationServiceProvider).isAvailable &&
@@ -1558,6 +1560,8 @@ class _ConversationDetailScreenState
         location,
         moreActions: canShowActions ? showActions : null,
       ),
+      onContact: (contact, action) =>
+          unawaited(runChatContactAction(context, ref, contact, action)),
       isFirstOfGroup: position.isFirst,
       isLastOfGroup: position.isLast,
       starred: marks.stars.contains(message.id),

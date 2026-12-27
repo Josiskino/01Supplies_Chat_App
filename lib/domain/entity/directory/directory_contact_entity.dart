@@ -3,7 +3,10 @@
 enum ContactKind {
   driver('driver'),
   vendor('vendor'),
-  client('client');
+  client('client'),
+
+  /// Writes to the team on WhatsApp, through Wattisend.
+  wattisend('wattisend');
 
   const ContactKind(this.wireName);
 
