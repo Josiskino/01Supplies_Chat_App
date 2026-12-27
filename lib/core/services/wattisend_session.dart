@@ -175,16 +175,16 @@ class WattisendSession {
     }
   }
 
-  /// Said once per session, even when it is refused.
-  String? _introduced;
+  bool _introduced = false;
 
-  /// Colleagues read this name on the messages of the agent.
+  /// Colleagues read this name on the messages of the agent. Wattisend keeps
+  /// the one an administrator wrote: only a missing one is given, once.
   void _introduce(ConnectJson me) {
     final name = this.name?.call()?.trim() ?? '';
     // An earlier server does not know names.
-    if (name.isEmpty || !me.containsKey('name') || me['name'] == name) return;
-    if (_introduced == name) return;
-    _introduced = name;
+    if (_introduced || name.isEmpty || !me.containsKey('name')) return;
+    if (me['name'] != null) return;
+    _introduced = true;
     unawaited(_send('me', data: {'name': name}));
   }
 

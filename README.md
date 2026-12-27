@@ -147,10 +147,10 @@ même environnement.
   et le droit de voir toute la ligne.
 - **Qui a écrit.** Comme dans la messagerie interne, chaque bulle de l'équipe
   porte le nom de l'agent, ou « IA Wattisend » ; le client ne le voit pas. Le nom
-  vient du champ `sender` de Wattisend, qui ne connaît que l'adresse des agents :
-  `WattisendSession` lui donne le prénom et le nom du compte connecté
-  (`POST /connect/me`) quand ils diffèrent. « Équipe » : message écrit sur le
-  téléphone de la ligne, ou auteur inconnu.
+  se saisit dans Wattisend (Intégrations partenaires › Modifier). S'il manque,
+  `WattisendSession` y met le prénom et le nom du compte connecté
+  (`POST /connect/me`) ; sans nom, l'adresse e-mail s'affiche. « Équipe » :
+  message écrit sur le téléphone de la ligne, ou auteur inconnu.
 - **Boutons, listes et liens.** Ils viennent du champ `interactive` de chaque
   message et s'affichent en bas de la bulle, comme chez le client. Seuls les
   liens et les listes s'ouvrent.

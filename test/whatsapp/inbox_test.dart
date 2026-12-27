@@ -363,7 +363,7 @@ void main() {
     },
   );
 
-  test('the agent gives their name once, when Wattisend has another', () async {
+  test('the agent gives their name once, when Wattisend has none', () async {
     final client = FakeClient();
     WattisendSession open() {
       final session = WattisendSession(
@@ -378,7 +378,7 @@ void main() {
     }
 
     await open().refreshPermissions();
-    client.known = {'name': 'Kofi Mensah'};
+    client.known = {'name': 'Kofi, accueil'};
     await open().refreshPermissions();
     await Future<void>.delayed(Duration.zero);
     expect(client.writes, isEmpty);
