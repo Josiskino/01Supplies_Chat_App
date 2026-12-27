@@ -101,5 +101,9 @@ flutter {
 
 // Required by the notification plugin on supported Android versions.
 dependencies {
+    // Offline file transcription. The user installs language models on request.
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
+    testImplementation("junit:junit:4.13.2")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

@@ -1,10 +1,99 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../../../config/theme/apple_type.dart';
 import '../../../../config/theme/design_tokens.dart';
+import '../../../../core/l10n/generated/app_localizations.dart';
 import '../../../widgets/photo/image_source.dart';
+
+/// Photos of one message, with a way back when they could not be loaded.
+///
+/// A picture that fails to load (no network, expired link) keeps its place,
+/// and a small download button appears at the bottom left of the stack:
+/// tapping it loads the pictures again, after [onRetry] has had a chance to
+/// renew their links.
+class PhotoStack extends StatefulWidget {
+  const PhotoStack({
+    super.key,
+    required this.images,
+    required this.onTap,
+    this.timeLabel,
+    this.timeTrailing,
+    this.height = 190,
+    this.isUploading = false,
+    this.onRetry,
+  });
+
+  final List<String> images;
+  final VoidCallback onTap;
+  final String? timeLabel;
+  final Widget? timeTrailing;
+  final double height;
+  final bool isUploading;
+
+  /// Called before the pictures are loaded again, to renew expired links.
+  final Future<void> Function()? onRetry;
+
+  @override
+  State<PhotoStack> createState() => _PhotoStackState();
+}
+
+class _PhotoStackState extends State<PhotoStack> {
+  final _failed = <String>{};
+  int _attempt = 0;
+  bool _retrying = false;
+
+  @override
+  void didUpdateWidget(covariant PhotoStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Renewed links are new paths: their earlier failure no longer applies.
+    _failed.retainWhere(widget.images.contains);
+  }
+
+  void _onImageError(String path) {
+    if (_failed.contains(path)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && widget.images.contains(path)) {
+        setState(() => _failed.add(path));
+      }
+    });
+  }
+
+  Future<void> _retry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await widget.onRetry?.call();
+    } catch (_) {
+      // The images are reloaded with their current links anyway.
+    }
+    if (!mounted) return;
+    for (final path in _failed) {
+      unawaited(imageProviderFor(path).evict());
+    }
+    setState(() {
+      _failed.clear();
+      _attempt++;
+      _retrying = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => _PhotoStackView(
+    images: widget.images,
+    onTap: widget.onTap,
+    timeLabel: widget.timeLabel,
+    timeTrailing: widget.timeTrailing,
+    height: widget.height,
+    isUploading: widget.isUploading,
+    attempt: _attempt,
+    onImageError: _onImageError,
+    onRetry: _failed.isEmpty && !_retrying ? null : _retry,
+    retrying: _retrying,
+  );
+}
 
 /// Aperçu d'un envoi de plusieurs photos, en éventail.
 ///
@@ -33,15 +122,27 @@ import '../../../widgets/photo/image_source.dart';
 /// Le nombre de cartes dessinées est plafonné dans les deux cas : au-delà, on
 /// n'ajoute que des liserés déjà illisibles. C'est le compteur, non la pile, qui
 /// porte la quantité — et il annonce le total réel, pas les cartes visibles.
-class PhotoStack extends StatelessWidget {
-  const PhotoStack({
-    super.key,
+class _PhotoStackView extends StatelessWidget {
+  const _PhotoStackView({
     required this.images,
     required this.onTap,
     this.timeLabel,
+    this.timeTrailing,
     this.height = 190,
     this.isUploading = false,
+    this.attempt = 0,
+    this.onImageError,
+    this.onRetry,
+    this.retrying = false,
   });
+
+  /// Bumped on every retry, so the pictures are built anew.
+  final int attempt;
+  final ValueChanged<String>? onImageError;
+
+  /// Shows the download button when not `null`.
+  final VoidCallback? onRetry;
+  final bool retrying;
 
   /// Toutes les images du lot, dans l'ordre d'envoi.
   final List<String> images;
@@ -58,6 +159,7 @@ class PhotoStack extends StatelessWidget {
   /// aux bords entrevus, que seule la mise en page connaît. Posée de l'extérieur,
   /// elle tombait sous le tirage de front, dans la tranche du paquet.
   final String? timeLabel;
+  final Widget? timeTrailing;
 
   /// Le téléversement est en cours : la pile s'assombrit et porte un
   /// indicateur.
@@ -167,10 +269,12 @@ class PhotoStack extends StatelessWidget {
                     child: Transform.rotate(
                       angle: card.angle,
                       child: _PhotoCard(
+                        key: ValueKey((images[card.imageIndex], attempt)),
                         path: images[card.imageIndex],
                         width: card.width,
                         height: card.height,
                         dimmed: isUploading,
+                        onError: onImageError,
                       ),
                     ),
                   ),
@@ -197,6 +301,16 @@ class PhotoStack extends StatelessWidget {
                       ),
                     ),
                   ),
+                if ((onRetry != null || retrying) && !isUploading)
+                  Positioned(
+                    // Bottom left of the front picture, opposite the time.
+                    left: _tiltMarginFor(height) + DesignTokens.spaceS,
+                    bottom:
+                        _tiltMarginFor(height) +
+                        _peekReserve +
+                        DesignTokens.spaceS,
+                    child: _RetryBadge(onPressed: onRetry, busy: retrying),
+                  ),
                 if (timeLabel != null && timeLabel!.isNotEmpty)
                   Positioned(
                     // Calée sur le coin du tirage de front, marge de rotation et
@@ -206,7 +320,10 @@ class PhotoStack extends StatelessWidget {
                         _tiltMarginFor(height) +
                         _peekReserve +
                         DesignTokens.spaceS,
-                    child: _TimeBadge(label: timeLabel!),
+                    child: _TimeBadge(
+                      label: timeLabel!,
+                      trailing: timeTrailing,
+                    ),
                   ),
               ],
             ),
@@ -337,11 +454,15 @@ class _CardPlacement {
 /// alors sa lisibilité d'empilement.
 class _PhotoCard extends StatelessWidget {
   const _PhotoCard({
+    super.key,
     required this.path,
     required this.width,
     required this.height,
     this.dimmed = false,
+    this.onError,
   });
+
+  final ValueChanged<String>? onError;
 
   final String path;
   final double width;
@@ -390,12 +511,12 @@ class _PhotoCard extends StatelessWidget {
           // arrondis compris.
           color: dimmed ? Colors.black.withValues(alpha: 0.45) : null,
           colorBlendMode: dimmed ? BlendMode.darken : null,
-          errorBuilder: (context, error, stackTrace) => ColoredBox(
-            color: Colors.black.withValues(alpha: 0.08),
-            child: const Center(
-              child: Icon(Icons.image_not_supported_outlined, size: 22),
-            ),
-          ),
+          errorBuilder: (context, error, stackTrace) {
+            onError?.call(path);
+            // Neutral rather than a broken-image icon: the download button
+            // already says what happened and what to do.
+            return ColoredBox(color: Colors.black.withValues(alpha: 0.12));
+          },
         ),
       ),
     );
@@ -407,7 +528,8 @@ class _PhotoCard extends StatelessWidget {
 /// Le voile sombre est indispensable : une heure blanche sur un ciel clair
 /// disparaît, et sur un bâtiment sombre une heure grise en fait autant.
 class _TimeBadge extends StatelessWidget {
-  const _TimeBadge({required this.label});
+  const _TimeBadge({required this.label, this.trailing});
+  final Widget? trailing;
 
   final String label;
 
@@ -419,11 +541,17 @@ class _TimeBadge extends StatelessWidget {
         color: Colors.black.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall
-            ?.merge(AppleType.caption2)
-            .copyWith(color: Colors.white),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.merge(AppleType.caption2)
+                .copyWith(color: Colors.white),
+          ),
+          ?trailing,
+        ],
       ),
     );
   }
@@ -455,6 +583,57 @@ class _CountBadge extends StatelessWidget {
         style: Theme.of(context).textTheme.bodyMedium
             ?.merge(AppleType.subheadline)
             .copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+      ),
+    );
+  }
+}
+
+/// Small round button asking to load the pictures again.
+class _RetryBadge extends StatelessWidget {
+  const _RetryBadge({required this.onPressed, required this.busy});
+
+  final VoidCallback? onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = AppLocalizations.of(context)?.chatImageRetry ?? 'Download';
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: GestureDetector(
+          onTap: busy ? null : onPressed,
+          behavior: HitTestBehavior.opaque,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.85),
+                width: 1.5,
+              ),
+            ),
+            child: Center(
+              child: busy
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.download_rounded,
+                      size: 20,
+                      color: Colors.white,
+                    ),
+            ),
+          ),
+        ),
       ),
     );
   }

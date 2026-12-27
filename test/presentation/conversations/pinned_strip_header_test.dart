@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supplies_chat_app/presentation/desktop/widgets/presence_avatar.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/widgets/pinned_strip_header.dart';
 import 'package:supplies_chat_app/presentation/shared/models/conversation_view_data.dart';
 
@@ -11,12 +12,42 @@ import 'package:supplies_chat_app/presentation/shared/models/conversation_view_d
 /// collée en haut entre les deux, et surtout qu'elle **revienne** — un en-tête
 /// qui ne se redéploie pas est le défaut classique de ce motif.
 void main() {
-  const favorites = [
-    WorkspaceFavoriteData(name: 'Awa Traoré', badgeCount: 23),
-    WorkspaceFavoriteData(name: 'Kwame Mensah'),
-    WorkspaceFavoriteData(name: 'Fatou Diallo', badgeCount: 4),
-    WorkspaceFavoriteData(name: 'Yao Kouassi'),
+  const conversations = [
+    ConversationListItemData(
+      id: '1',
+      name: 'Awa Traoré',
+      preview: '',
+      timeLabel: '',
+      unreadCount: 23,
+    ),
+    ConversationListItemData(
+      id: '2',
+      name: 'Kwame Mensah',
+      preview: '',
+      timeLabel: '',
+    ),
+    ConversationListItemData(
+      id: '3',
+      name: 'Fatou Diallo',
+      preview: '',
+      timeLabel: '',
+      unreadCount: 4,
+    ),
+    ConversationListItemData(
+      id: '4',
+      name: 'Yao Kouassi',
+      preview: '',
+      timeLabel: '',
+    ),
   ];
+  String? openedId;
+  String? longPressedId;
+  final delegate = PinnedStripHeader(
+    conversations: conversations,
+    onOpen: (conversation) => openedId = conversation.id,
+    onLongPress: (conversation) => longPressedId = conversation.id,
+    background: Colors.black,
+  );
 
   late ScrollController controller;
 
@@ -33,13 +64,7 @@ void main() {
           body: CustomScrollView(
             controller: controller,
             slivers: [
-              const SliverPersistentHeader(
-                pinned: true,
-                delegate: PinnedStripHeader(
-                  favorites: favorites,
-                  background: Colors.black,
-                ),
-              ),
+              SliverPersistentHeader(pinned: true, delegate: delegate),
               SliverList.builder(
                 itemCount: 40,
                 itemBuilder: (context, i) =>
@@ -53,10 +78,19 @@ void main() {
     await tester.pump();
   }
 
-  const delegate = PinnedStripHeader(
-    favorites: favorites,
-    background: Colors.black,
-  );
+  testWidgets('collapsed shortcuts distinguish adjacent conversations', (
+    tester,
+  ) async {
+    await pump(tester);
+    controller.jumpTo(400);
+    await tester.pump();
+    final avatars = find.byType(PresenceAvatar);
+    await tester.tap(avatars.at(1));
+    expect(openedId, '2');
+    await tester.longPress(avatars.at(2));
+    expect(longPressedId, '3');
+    expect(openedId, '2');
+  });
 
   testWidgets('déployée au repos, repliée une fois défilée', (tester) async {
     await pump(tester);

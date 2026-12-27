@@ -7,6 +7,7 @@ import '../auth/auth_provider.dart';
 import '../auth/auth_status_provider.dart';
 import '../messaging/support_provider.dart';
 import '../request/api_provider.dart';
+import 'realtime_provider.dart';
 
 part 'push_provider.g.dart';
 
@@ -43,9 +44,12 @@ void pushRegistration(Ref ref) {
         message.recipientId != ref.read(currentUserProvider)?.id) {
       return;
     }
-    // Pusher remains responsible for foreground message banners. FCM catches
-    // up the queue without displaying a second copy of the same notification.
-    ref.invalidate(supportQueueProvider);
+    // The shared dispatcher deduplicates FCM and Pusher, including observers
+    // who do not yet have access to the private conversation channel.
+    ref
+        .read(messageEventsProvider)
+        .handleNotification(message.data, viaPush: true);
+    requestSupportQueueRefresh(ref);
   });
   ref.onDispose(() => unawaited(subscription.cancel()));
 }
@@ -67,17 +71,38 @@ Stream<PushRoute> pushRoute(Ref ref) {
 }
 
 class PushRoute {
-  const PushRoute({required this.conversationId, required this.title});
-  final String conversationId;
+  const PushRoute({
+    this.conversationId,
+    this.ticketId,
+    this.title = 'Conversation',
+  });
+
+  /// Thread to open. Direct and support message pushes both carry it.
+  final String? conversationId;
+
+  /// Support ticket, for payloads that only name the ticket
+  /// (`support.ticket.updated`); resolved against the loaded inbox.
+  final String? ticketId;
   final String title;
+
   static PushRoute? fromData(Map<String, dynamic> payload) {
     final data = PushMessage.normalize(payload);
-    final id = data['conversationId']?.toString();
-    if (id == null || id.isEmpty) {
+    String? id(String key) {
+      final value = data[key]?.toString().trim();
+      return value == null || value.isEmpty ? null : value;
+    }
+
+    final conversationId = id('conversationId');
+    final ticketId = id('ticketId');
+    if (conversationId == null && ticketId == null) {
       return null;
     }
     // The target endpoint still checks membership. A stale push never supplies
     // a client name as trusted screen metadata.
-    return PushRoute(conversationId: id, title: 'Conversation');
+    return PushRoute(
+      conversationId: conversationId,
+      ticketId: ticketId,
+      title: 'Conversation',
+    );
   }
 }

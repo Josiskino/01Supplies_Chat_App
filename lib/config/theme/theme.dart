@@ -11,6 +11,7 @@ import 'widgets/app_bar_theme.dart';
 import 'widgets/elevated_button_theme.dart';
 import 'widgets/icon_theme.dart';
 import 'widgets/outlined_button_theme.dart';
+import 'widgets/popup_menu_theme.dart';
 import 'widgets/text_field_theme.dart';
 import 'widgets/text_theme.dart';
 
@@ -137,6 +138,25 @@ class TAppTheme {
       elevatedButtonTheme: TElevatedButtonTheme.lightElevatedButtonTheme,
       outlinedButtonTheme: TOutlinedButtonTheme.lightOutlinedButtonTheme,
       inputDecorationTheme: TTextFormFieldTheme.lightThemeDecorationTheme,
+      popupMenuTheme: TPopupMenuTheme.light,
+      // White sheets: the grey surface colour made every sheet look disabled.
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white,
+        modalBackgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        dragHandleColor: Color(0x29000000),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      // Same surface as the date sheet that precedes it in a reminder.
+      timePickerTheme: const TimePickerThemeData(
+        backgroundColor: Colors.white,
+        dialBackgroundColor: Color(0xFFF2F2F0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(28)),
+        ),
+      ),
       colorScheme: const ColorScheme.light(
         primary: AppColors.primaryColorLight,
         onPrimary: Colors.white,
@@ -164,6 +184,22 @@ class TAppTheme {
       elevatedButtonTheme: TElevatedButtonTheme.darkElevatedButtonTheme,
       outlinedButtonTheme: TOutlinedButtonTheme.darkOutlinedButtonTheme,
       inputDecorationTheme: TTextFormFieldTheme.darkThemeDecorationTheme,
+      popupMenuTheme: TPopupMenuTheme.dark,
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xFF242422),
+        modalBackgroundColor: Color(0xFF242422),
+        surfaceTintColor: Colors.transparent,
+        dragHandleColor: Color(0x33FFFFFF),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+      ),
+      timePickerTheme: const TimePickerThemeData(
+        backgroundColor: Color(0xFF242422),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.all(Radius.circular(28)),
+        ),
+      ),
       colorScheme: const ColorScheme.dark(
         primary: AppColors.primaryColorDark,
         onPrimary: Colors.white,

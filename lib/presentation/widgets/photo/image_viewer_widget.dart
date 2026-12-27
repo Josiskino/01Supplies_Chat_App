@@ -1,10 +1,16 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:iconsax/iconsax.dart';
 
+import '../../../core/utils/localization_helper.dart';
+import '../../../core/platform/platform_ui_provider.dart';
+import '../../../core/providers/media/media_provider.dart';
+import '../../../core/services/document_file_service.dart';
 import 'image_source.dart';
+import '../../../core/services/chat_image_cache.dart';
 
 /// Fullscreen image viewer with zoom/pan and navigation between images.
 ///
@@ -15,26 +21,31 @@ import 'image_source.dart';
 /// - AppBar with counter (X/Y) and transparent background
 /// - Support for network URLs, bundled assets and device files
 /// - Loading and error states
-class ImageViewerWidget extends StatefulWidget {
+class ImageViewerWidget extends ConsumerStatefulWidget {
   final List<String>
   imagePaths; // URL distante, asset du bundle, ou chemin de fichier
   final int initialIndex; // Index of the image to display first
+
+  /// Offers to keep a copy of the shown image (chat attachments).
+  final bool downloadable;
 
   const ImageViewerWidget({
     super.key,
     required this.imagePaths,
     this.initialIndex = 0,
+    this.downloadable = false,
   });
 
   @override
-  State<ImageViewerWidget> createState() => _ImageViewerWidgetState();
+  ConsumerState<ImageViewerWidget> createState() => _ImageViewerWidgetState();
 }
 
-class _ImageViewerWidgetState extends State<ImageViewerWidget> {
+class _ImageViewerWidgetState extends ConsumerState<ImageViewerWidget> {
   late PageController _pageController;
   late TransformationController _transformationController;
   int _currentIndex = 0;
   bool _isZoomed = false;
+  bool _saving = false;
 
   @override
   void initState() {
@@ -80,6 +91,72 @@ class _ImageViewerWidgetState extends State<ImageViewerWidget> {
     }
   }
 
+  /// File name of a picture, with the extension the photo library needs to
+  /// recognise its format.
+  static String imageFileName(String source) {
+    final uri = Uri.tryParse(source);
+    final segment = (uri?.pathSegments.lastOrNull ?? '').trim();
+    final name = segment.isEmpty ? 'image' : Uri.decodeComponent(segment);
+    return RegExp(
+          r'\.(jpe?g|png|gif|webp|heic|heif)$',
+          caseSensitive: false,
+        ).hasMatch(name)
+        ? name
+        : '$name.jpg';
+  }
+
+  /// Downloads the current picture, then keeps a copy outside the app.
+  Future<void> _download() async {
+    if (_saving || widget.imagePaths.isEmpty) return;
+    final source = widget.imagePaths[_currentIndex];
+    final l10n = LocalizationHelper.of(context);
+    final overlays = ref.read(platformUiProvider).overlays;
+    final files = ref.read(documentFileServiceProvider);
+    final box = context.findRenderObject();
+    final origin = box is RenderBox && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    final name = imageFileName(source);
+    setState(() => _saving = true);
+    String message;
+    var isError = false;
+    try {
+      final file = await files.obtain(source: source, fileName: name);
+      final kept = await files.keep(
+        file,
+        name: name,
+        mimeType: 'image/${_imageSubtype(name)}',
+        origin: origin,
+      );
+      message = switch (kept) {
+        KeptFile.saved => l10n.chatDocumentSaved,
+        KeptFile.savedToGallery => l10n.chatMediaSavedToGallery,
+        KeptFile.shared || KeptFile.cancelled => '',
+      };
+    } on DocumentFileException catch (e) {
+      isError = true;
+      message = switch (e.kind) {
+        DocumentFailureKind.galleryDenied => l10n.chatGalleryDenied,
+        DocumentFailureKind.storage => l10n.chatDocumentStorageFailed,
+        DocumentFailureKind.expired => l10n.chatDocumentExpired,
+        _ => l10n.chatDocumentDownloadFailed,
+      };
+    } catch (_) {
+      isError = true;
+      message = l10n.chatDocumentDownloadFailed;
+    }
+    if (!mounted) return;
+    setState(() => _saving = false);
+    if (message.isNotEmpty) {
+      overlays.notify(context: context, message: message, isError: isError);
+    }
+  }
+
+  static String _imageSubtype(String name) {
+    final extension = name.split('.').last.toLowerCase();
+    return extension == 'jpg' ? 'jpeg' : extension;
+  }
+
   /// Check if path is a network image
   bool _isNetworkImage(String path) {
     return path.startsWith('http://') || path.startsWith('https://');
@@ -105,6 +182,22 @@ class _ImageViewerWidgetState extends State<ImageViewerWidget> {
           ),
         ),
         centerTitle: true,
+        actions: [
+          if (widget.downloadable && widget.imagePaths.isNotEmpty)
+            IconButton(
+              tooltip: LocalizationHelper.of(context).chatImageSave,
+              onPressed: _saving ? null : _download,
+              icon: _saving
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                        color: Colors.white,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : const Icon(Iconsax.document_download, color: Colors.white),
+            ),
+        ],
       ),
       body: PageView.builder(
         controller: _pageController,
@@ -149,6 +242,9 @@ class _ImageViewerWidgetState extends State<ImageViewerWidget> {
   Widget _buildNetworkImage(String url) {
     return CachedNetworkImage(
       imageUrl: url,
+      // The same permanent store as the thread's thumbnails.
+      cacheManager: ChatImageCache.instance,
+      cacheKey: ChatImageCache.keyFor(url),
       fit: BoxFit.contain,
       placeholder: (context, _) => const Center(
         child: SizedBox(

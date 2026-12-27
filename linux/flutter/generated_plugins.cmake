@@ -4,8 +4,12 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   audioplayers_linux
+  emoji_picker_flutter
   file_selector_linux
   flutter_acrylic
+  flutter_secure_storage_linux
+  flutter_webrtc
+  livekit_client
   record_linux
   screen_retriever_linux
   url_launcher_linux

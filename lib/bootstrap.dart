@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'core/calls/support_call_host.dart';
 import 'dart:io' show Platform;
 import 'dart:ui' show PlatformDispatcher;
 
@@ -6,6 +8,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'core/providers/messaging/discussion_sounds_provider.dart';
+import 'core/services/chat_sounds.dart';
 import 'core/services/push_background_handler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,10 +58,7 @@ Future<void> bootstrap(Flavor flavor) async {
   // Verrouiller le portrait sur desktop empêcherait simplement l'app de
   // s'afficher correctement dans une fenêtre redimensionnée.
   if (_isMobile) {
-    await SystemChrome.setPreferredOrientations(const [
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.portraitDown,
-    ]);
+    _lockPortrait();
   }
 
   // ── Fenêtre desktop ─────────────────────────────────────────────────────
@@ -104,11 +105,10 @@ Future<void> bootstrap(Flavor flavor) async {
     });
   }
 
-  // Garde en mémoire davantage d'images décodées : revenir sur une conversation
-  // touche le cache au lieu de redécoder depuis le disque.
-  // (défauts : 1000 entrées / 100 Mio)
-  PaintingBinding.instance.imageCache.maximumSize = 2000;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 250 << 20; // 250 Mio
+  // Cache original files on disk, but keep decoded mobile images bounded.
+  PaintingBinding.instance.imageCache.maximumSize = _isMobile ? 500 : 2000;
+  PaintingBinding.instance.imageCache.maximumSizeBytes =
+      (_isMobile ? 64 : 250) << 20;
 
   await dotenv.load(fileName: FlavorConfig.envFile);
 
@@ -143,8 +143,28 @@ Future<void> bootstrap(Flavor flavor) async {
   // l'initialisation d'un provider alors qu'un autre est déjà en cours de build,
   // ce qui casse une assertion du framework. Précharger ici évite ce piège — et
   // permet au routeur de connaître l'état d'auth dès le premier frame.
-  final container = ProviderContainer();
+  final container = ProviderContainer(overrides: supportCallHostOverrides);
   container.read(authStatusProvider);
 
+  // Read first: the saved choice applies before any message arrives.
+  container.read(discussionSoundsProvider);
+  ChatSounds.shared.start();
+
+  restoreSupportCallsHeadless(container);
   runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
+}
+
+/// Portrait lock, re-applied whenever the app resumes. Never awaited: an
+/// engine started without an activity (a call answered while the app was not
+/// running) gets no reply on the platform channel, and awaiting it stalled
+/// startup before the call could be handled.
+AppLifecycleListener? _portraitOnResume;
+void _lockPortrait() {
+  unawaited(
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+    ]),
+  );
+  _portraitOnResume ??= AppLifecycleListener(onResume: _lockPortrait);
 }

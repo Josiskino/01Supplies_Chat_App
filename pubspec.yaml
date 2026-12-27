@@ -2,12 +2,20 @@ name: supplies_chat_app
 description: "01Supplies Internal Chat — messagerie interne logistique (Android, iOS, Windows, macOS)"
 publish_to: "none"
 
-version: 1.0.0+3
+version: 1.2.2+42
 
 environment:
   sdk: ^3.10.3
 
 dependencies:
+  supplies_calls:
+    path: ../supplies_calls_lab/calls_lab/supplies_calls
+  calls_domain:
+    path: ../supplies_calls_lab/calls_lab/calls_domain
+  flutter_secure_storage: ^9.2.4
+  flutter_callkit_incoming:
+    path: ../supplies_calls_lab/third_party/flutter_callkit_incoming
+  uuid: ^4.5.1
   flutter:
     sdk: flutter
 
@@ -24,6 +32,7 @@ dependencies:
 
   # ── Réseau & résultat fonctionnel ─────────────────────────────────────────
   dio: ^5.9.1
+  html: ^0.15.6
   fpdart: ^1.2.0
   connectivity_plus: ^7.0.0
 
@@ -44,14 +53,20 @@ dependencies:
   # Mêmes paquets que l'app cliente : les deux applications échangent les mêmes
   # fichiers par la même API, et diverger sur l'encodage audio produirait des
   # notes vocales qu'un des deux camps ne saurait pas lire.
+  pdf: ^3.12.0
+  image: ^4.8.0
+  timezone: ^0.10.1
   image_picker: ^1.2.1
   record: ^6.2.1
   audioplayers: ^6.0.0
+  # Customer calls through WhatsApp; already bundled by supplies_calls.
+  flutter_webrtc: ^1.6.3
   path_provider: ^2.1.6
 
   # ── Configuration & stockage ──────────────────────────────────────────────
   flutter_dotenv: ^6.0.0
   shared_preferences: ^2.5.4
+  package_info_plus: ^9.0.0
 
   # ── Observabilité ─────────────────────────────────────────────────────────
   logger: ^2.6.2
@@ -65,10 +80,15 @@ dependencies:
   google_fonts: ^8.0.1
   iconsax: ^0.0.8
   cached_network_image: ^3.4.1
+  # Already pulled in by cached_network_image: named directly to keep received
+  # photos in the app's permanent storage (see ChatImageCache).
+  flutter_cache_manager: ^3.4.1
+  file: ^7.0.1
   shimmer: ^3.0.0
   flutter_animate: ^4.5.2
   flutter_native_splash: ^2.4.7
   # Ouvre les liens reçus dans un message (et les liens des écrans de réglages).
+  phone_numbers_parser: ^9.0.29
   url_launcher: ^6.3.2
 
   # ── Desktop : taille et titre de la fenêtre (Windows / macOS) ─────────────
@@ -76,6 +96,17 @@ dependencies:
   adaptive_platform_ui: ^0.1.111
   flutter_acrylic: ^1.1.4
   macos_window_utils: ^1.9.1
+  file_selector: ^1.1.0
+  # One-shot position for the "send my location" chat action (Android, iOS,
+  # macOS, Windows). Same version as the client app.
+  geolocator: ^14.0.2
+  geocoding: ^4.0.0
+  open_filex: ^5.0.0
+  gal: ^3.0.2
+  share_plus: ^12.0.2
+  emoji_picker_flutter: ^4.5.4
+  socket_io_client: 3.1.4
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -138,5 +169,6 @@ flutter:
     - assets/icon/
     - assets/images/
     - assets/images/demo/
+    - assets/sounds/
     - assets/google_fonts/
     - shorebird.yaml

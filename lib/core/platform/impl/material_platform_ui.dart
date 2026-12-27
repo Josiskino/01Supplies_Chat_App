@@ -5,6 +5,7 @@ import '../../../presentation/main/widgets/custom_bottom_nav_bar.dart';
 import '../../../presentation/main/widgets/custom_bottom_nav_bar_item.dart';
 import '../../../presentation/main/widgets/custom_nav_rail.dart';
 import '../app_platform.dart';
+import '../anchored_menu.dart';
 import '../platform_ui.dart';
 
 /// Rendu Material, cible Android.
@@ -81,6 +82,7 @@ class MaterialShell implements PlatformShell {
     required String title,
     required Widget body,
     Widget? titleWidget,
+    PlatformAction? leadingAction,
     List<PlatformAction> actions = const [],
     Color? backgroundColor,
     bool resizeToAvoidBottomInset = true,
@@ -90,11 +92,23 @@ class MaterialShell implements PlatformShell {
       backgroundColor: backgroundColor,
       resizeToAvoidBottomInset: resizeToAvoidBottomInset,
       appBar: AppBar(
+        leading: leadingAction == null
+            ? null
+            : Builder(
+                builder: (context) => IconButton(
+                  tooltip: leadingAction.label,
+                  icon: Icon(
+                    leadingAction.icon,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
+                  onPressed: leadingAction.onPressed,
+                ),
+              ),
         title: titleWidget ?? Text(title),
         actions: [
           for (final action in actions)
             IconButton(
-              icon: Icon(action.icon),
+              icon: Icon(action.icon, color: Colors.grey),
               tooltip: action.label,
               onPressed: action.onPressed,
             ),
@@ -177,6 +191,39 @@ class MaterialControls implements PlatformControls {
     if (size == null) return indicator;
     return SizedBox(width: size, height: size, child: indicator);
   }
+
+  @override
+  Widget refreshableScrollView({
+    Key? key,
+    required Future<void> Function() onRefresh,
+    required List<Widget> slivers,
+    ScrollController? controller,
+    String? restorationId,
+  }) {
+    return RefreshIndicator(
+      key: key,
+      onRefresh: onRefresh,
+      child: CustomScrollView(
+        controller: controller,
+        restorationId: restorationId,
+        // A short or empty list must still accept the pull.
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: slivers,
+      ),
+    );
+  }
+
+  @override
+  Widget reversedRefresh({
+    Key? key,
+    required Future<void> Function() onRefresh,
+    required Widget child,
+  }) {
+    // `RefreshIndicator` supports `reverse: true` natively: for an upward
+    // axis it arms when `extentAfter == 0`, i.e. at the visual top, and
+    // paints its spinner there.
+    return RefreshIndicator(key: key, onRefresh: onRefresh, child: child);
+  }
 }
 
 class MaterialOverlays implements PlatformOverlays {
@@ -185,6 +232,7 @@ class MaterialOverlays implements PlatformOverlays {
     required BuildContext context,
     required String title,
     required List<String> labels,
+    List<IconData>? leadingIcons,
     int? selectedIndex,
   }) {
     // Feuille modale : la réponse de Material à la même question, avec la coche
@@ -206,6 +254,14 @@ class MaterialOverlays implements PlatformOverlays {
             ),
             for (var i = 0; i < labels.length; i++)
               ListTile(
+                leading: leadingIcons == null
+                    ? null
+                    : Icon(
+                        leadingIcons[i],
+                        color: Theme.of(
+                          sheetContext,
+                        ).colorScheme.onSurfaceVariant,
+                      ),
                 title: Text(labels[i]),
                 trailing: i == selectedIndex ? const Icon(Icons.check) : null,
                 onTap: () => Navigator.of(sheetContext).pop(i),
@@ -257,6 +313,9 @@ class MaterialOverlays implements PlatformOverlays {
     required BuildContext context,
     required String message,
     bool isError = false,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration? duration,
   }) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -266,9 +325,22 @@ class MaterialOverlays implements PlatformOverlays {
           behavior: SnackBarBehavior.floating,
           backgroundColor: isError ? Colors.redAccent : null,
           margin: const EdgeInsets.all(DesignTokens.spaceL),
+          duration: duration ?? const Duration(milliseconds: 4000),
+          // An action snackbar otherwise stays until dismissed when
+          // accessibility navigation is on.
+          persist: false,
+          action: actionLabel != null && onAction != null
+              ? SnackBarAction(label: actionLabel, onPressed: onAction)
+              : null,
         ),
       );
   }
+
+  @override
+  Future<void> anchoredMenu({
+    required BuildContext anchor,
+    required List<PlatformMenuAction> actions,
+  }) => showAnchoredMenu(anchor: anchor, actions: actions);
 
   @override
   Widget contextMenu({

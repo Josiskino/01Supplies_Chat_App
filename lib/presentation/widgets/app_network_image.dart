@@ -2,6 +2,8 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../core/services/chat_image_cache.dart';
+
 /// Widget image réseau unifié — à utiliser partout où une image distante est affichée.
 ///
 /// Exemples :
@@ -28,7 +30,13 @@ class AppNetworkImage extends StatelessWidget {
     this.errorIconSize = 32,
     this.cacheWidth,
     this.cacheHeight,
+    this.durable = false,
   });
+
+  /// True for a chat attachment: kept in the device's permanent photo store,
+  /// keyed without its signature. Avatars and other images that may change
+  /// behind the same address keep the ordinary cache.
+  final bool durable;
 
   final String? url;
   final double? width;
@@ -81,6 +89,8 @@ class AppNetworkImage extends StatelessWidget {
       borderRadius: clip,
       child: CachedNetworkImage(
         imageUrl: url!,
+        cacheManager: durable ? ChatImageCache.instance : null,
+        cacheKey: durable ? ChatImageCache.keyFor(url!) : null,
         width: width,
         height: height,
         fit: fit,

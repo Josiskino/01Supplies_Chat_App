@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/platform/app_platform.dart';
 import 'package:supplies_chat_app/core/platform/platform_ui_provider.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/widgets/conversation_row.dart';
@@ -19,17 +20,20 @@ void main() {
     hasUnread: true,
   );
 
-  const delegates = <LocalizationsDelegate<Object?>>[
-    DefaultMaterialLocalizations.delegate,
-    DefaultCupertinoLocalizations.delegate,
-    DefaultWidgetsLocalizations.delegate,
-  ];
+  const delegates = AppLocalizations.localizationsDelegates;
+
+  ConversationRow buildRow() => ConversationRow(
+    data: conversation,
+    onTap: () {},
+    onArchive: () {},
+    onDelete: () {},
+  );
 
   Future<void> pumpRow(
     WidgetTester tester, {
     required AppPlatform platform,
   }) async {
-    final row = ConversationRow(data: conversation, onTap: () {});
+    final row = buildRow();
     final isIos = platform == AppPlatform.ios;
 
     await tester.pumpWidget(
@@ -37,8 +41,18 @@ void main() {
         // C'est ce qui rend les deux rendus testables depuis une seule machine.
         overrides: [appPlatformProvider.overrideWithValue(platform)],
         child: isIos
-            ? CupertinoApp(localizationsDelegates: delegates, home: row)
-            : MaterialApp(localizationsDelegates: delegates, home: row),
+            ? CupertinoApp(
+                localizationsDelegates: delegates,
+                locale: const Locale('fr'),
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: row,
+              )
+            : MaterialApp(
+                localizationsDelegates: delegates,
+                locale: const Locale('fr'),
+                supportedLocales: AppLocalizations.supportedLocales,
+                home: row,
+              ),
       ),
     );
     await tester.pump();
@@ -71,7 +85,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Archiver'), findsOneWidget);
-      expect(find.text('Supprimer'), findsOneWidget);
+      expect(find.text('Retirer de ma liste'), findsOneWidget);
     });
 
     testWidgets('les deux plateformes ouvrent le même panneau', (tester) async {
@@ -121,9 +135,9 @@ void main() {
           overrides: [appPlatformProvider.overrideWithValue(AppPlatform.ios)],
           child: CupertinoApp(
             localizationsDelegates: delegates,
-            home: ListView(
-              children: [ConversationRow(data: conversation, onTap: () {})],
-            ),
+            locale: const Locale('fr'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: ListView(children: [buildRow()]),
           ),
         ),
       );

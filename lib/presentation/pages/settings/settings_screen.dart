@@ -1,16 +1,21 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:iconsax/iconsax.dart';
 
 import '../../../config/locale/locale_provider.dart';
 import '../../../config/theme/apple_type.dart';
 import '../../../config/theme/design_tokens.dart';
+import '../../../core/providers/app_version_provider.dart';
 import '../../../core/providers/auth/auth_provider.dart';
+import '../../../core/providers/media/received_photo_saver.dart';
+import '../../../core/providers/messaging/discussion_sounds_provider.dart';
 import '../../../domain/entity/auth/user_entity.dart';
 import '../../../config/theme/theme.dart';
 import '../../../core/platform/platform_ui_provider.dart';
 import '../../../core/providers/auth/auth_status_provider.dart';
+import '../../../core/services/app_links.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../flavors.dart';
 import '../../desktop/widgets/presence_avatar.dart';
@@ -33,6 +38,7 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = LocalizationHelper.of(context);
+    final version = ref.watch(appVersionProvider).value ?? '';
     final theme = Theme.of(context);
     final themeMode = ref.watch(themeProvider);
     final locale = ref.watch(localeProvider);
@@ -101,16 +107,41 @@ class SettingsScreen extends ConsumerWidget {
                       .setLocale(Locale(localeCodes[choice]));
                 },
               ),
+              // Notifications are allowed or refused in the system settings.
+              if (ref.watch(platformUiProvider).platform.isMobile)
+                SettingsRow(
+                  icon: Iconsax.notification,
+                  title: l10n.settingsNotifications,
+                  onTap: Geolocator.openAppSettings,
+                ),
               SettingsRow(
-                icon: Iconsax.notification,
-                title: 'Notifications',
-                // Interrupteur de plateforme : sur iOS, un Switch Material se
-                // remarque immédiatement comme étranger au système.
+                icon: Iconsax.volume_high,
+                title: l10n.settingsDiscussionSounds,
                 trailing: ref
                     .watch(platformUiProvider)
                     .controls
-                    .switchToggle(value: true, onChanged: (_) {}),
+                    .switchToggle(
+                      value: ref.watch(discussionSoundsProvider),
+                      onChanged: (value) => ref
+                          .read(discussionSoundsProvider.notifier)
+                          .set(value),
+                    ),
               ),
+              // Desktop has no photo library to save into.
+              if (ref.watch(platformUiProvider).platform.isMobile)
+                SettingsRow(
+                  icon: Iconsax.gallery_import,
+                  title: l10n.settingsAutoSavePhotos,
+                  trailing: ref
+                      .watch(platformUiProvider)
+                      .controls
+                      .switchToggle(
+                        value: ref.watch(autoSaveReceivedPhotosProvider),
+                        onChanged: (value) => ref
+                            .read(autoSaveReceivedPhotosProvider.notifier)
+                            .set(value),
+                      ),
+                ),
             ],
           ),
           const SizedBox(height: DesignTokens.spaceXl),
@@ -119,13 +150,16 @@ class SettingsScreen extends ConsumerWidget {
             children: [
               SettingsRow(
                 icon: Iconsax.message_question,
-                title: 'Centre d’aide',
-                onTap: () {},
+                title: l10n.settingsHelpCenter,
+                onTap: () => openAppLink(context, AppLinks.help),
               ),
               SettingsRow(
                 icon: Iconsax.warning_2,
-                title: 'Signaler un problème',
-                onTap: () {},
+                title: l10n.settingsReportProblem,
+                onTap: () => openAppLink(
+                  context,
+                  AppLinks.report('${FlavorConfig.appName} $version'.trim()),
+                ),
               ),
             ],
           ),
@@ -134,19 +168,14 @@ class SettingsScreen extends ConsumerWidget {
           SettingsGroup(
             children: [
               SettingsRow(
-                icon: Iconsax.info_circle,
-                title: 'À propos',
-                onTap: () {},
-              ),
-              SettingsRow(
                 icon: Iconsax.document_text,
-                title: 'Conditions d’utilisation',
-                onTap: () {},
+                title: l10n.settingsTerms,
+                onTap: () => openAppLink(context, AppLinks.terms),
               ),
               SettingsRow(
                 icon: Iconsax.shield_tick,
-                title: 'Confidentialité',
-                onTap: () {},
+                title: l10n.settingsPrivacy,
+                onTap: () => openAppLink(context, AppLinks.privacy),
               ),
             ],
           ),
@@ -168,7 +197,9 @@ class SettingsScreen extends ConsumerWidget {
             child: Text(
               // Le flavor est affiché en clair : sans repère visible, un agent
               // ne peut pas distinguer une app de recette de la production.
-              '${FlavorConfig.appName} · version 1.0.0',
+              version.isEmpty
+                  ? FlavorConfig.appName
+                  : '${FlavorConfig.appName} · version $version',
               style: theme.textTheme.labelSmall
                   ?.merge(AppleType.caption1)
                   .copyWith(

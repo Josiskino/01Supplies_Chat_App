@@ -24,9 +24,12 @@ class TAppBarTheme {
       statusBarIconBrightness: Brightness.dark,
       statusBarBrightness: Brightness.light,
     ),
-    iconTheme: IconThemeData(color: AppColors.primaryColorLight),
+    // Back and action icons in the text colour, never the brand colour: a
+    // violet arrow on every screen competed with the content it leads from.
+    iconTheme: IconThemeData(color: AppColors.onSurfaceColorLight),
+    actionsIconTheme: IconThemeData(color: Color(0xFF6B6B69)),
     titleTextStyle: TextStyle(
-      color: AppColors.primaryColorLight,
+      color: Colors.black,
       fontSize: _titleSize,
       fontWeight: FontWeight.w600,
     ),
@@ -42,9 +45,10 @@ class TAppBarTheme {
       statusBarIconBrightness: Brightness.light,
       statusBarBrightness: Brightness.dark,
     ),
-    iconTheme: IconThemeData(color: AppColors.primaryColorDark),
+    iconTheme: IconThemeData(color: AppColors.onSurfaceColorDark),
+    actionsIconTheme: IconThemeData(color: Color(0xFFA6A6A3)),
     titleTextStyle: TextStyle(
-      color: AppColors.primaryColorDark,
+      color: Colors.white,
       fontSize: _titleSize,
       fontWeight: FontWeight.w600,
     ),

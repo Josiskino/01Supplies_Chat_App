@@ -31,6 +31,24 @@ class AppUiRoute {
   /// Appel de groupe en cours.
   static const String call = '/call';
 
+  static const String search = '/search';
   static const String settings = '/settings';
   static const String imageViewer = '/image-viewer';
+  static const String forwardMessages = '/forward-messages';
+  static const String photoDraft = '/photo-draft';
+
+  /// Delivery details of one message (`extra`: `MessageInfoArgs`).
+  static const String messageInfo = '/message-info';
+
+  /// Profile of the person on the other side of a thread (`extra`:
+  /// `ContactInfoArgs`).
+  static const String contactInfo = '/contact-info';
+
+  /// Every photo, video, document and link of a thread (`extra`:
+  /// `ThreadMediaArgs`).
+  static const String threadMedia = '/thread-media';
+
+  /// Full-screen profile photo of a chat participant (`extra`: the map
+  /// built by `ProfilePhotoViewerArgs.toExtra`).
+  static const String profilePhotoViewer = '/profile-photo';
 }

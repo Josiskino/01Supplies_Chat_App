@@ -3,10 +3,12 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import '../../../domain/repository/auth/auth_repository.dart';
 import '../../../domain/usecases/auth/auth_usecases.dart';
 import '../../auth/auth_gate.dart';
+import '../../calls/calls_sign_out.dart';
 import '../../services/api_client.dart';
 import '../../utils/app_logger.dart';
 import '../directory/directory_provider.dart';
 import '../messaging/support_provider.dart';
+import '../../whatsapp/whatsapp_phone.dart';
 import '../realtime/push_provider.dart';
 import 'auth_provider.dart';
 
@@ -113,7 +115,31 @@ class AuthStatusNotifier extends _$AuthStatusNotifier {
   }
 
   Future<void> signOut() async {
+    // Calls first: ending the call, unregistering the device and going offline
+    // need the calls session, which can only be refreshed from the main token.
+    try {
+      await ref
+          .read(callsSignOutProvider)
+          .run()
+          .timeout(const Duration(seconds: 10));
+    } catch (error) {
+      AppLogger().error(
+        'Calls cleanup failed during sign-out',
+        feature: 'Calls',
+        error: error,
+      );
+    }
+    if (!ref.mounted) return;
     // Revoke push ownership while the authenticated request can still succeed.
+    try {
+      await ref
+          .read(whatsAppPhoneProvider)
+          .forget()
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Its token is deleted below: Wattisend then drops the phone by itself.
+    }
+    if (!ref.mounted) return;
     try {
       await ref.read(pushNotificationsProvider).setSession(null);
     } catch (error) {
@@ -142,6 +168,6 @@ class AuthStatusNotifier extends _$AuthStatusNotifier {
   /// données du compte sortant ne doivent pas survivre au suivant.
   void _resetSessionData() {
     ref.invalidate(supportQueueProvider);
-    ref.invalidate(contactsProvider);
+    ref.invalidate(directorySourcesProvider);
   }
 }

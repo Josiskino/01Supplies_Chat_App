@@ -19,11 +19,7 @@ class MessageRemoteDataSource implements MessageDataSourceContract {
     return _client.request<List<MessageModel>>(
       path: ApiEndpoints.messagesOfConversation(conversationId),
       method: HttpMethod.get,
-      queryParameters: {
-        'page': page,
-        'limit': limit,
-        'before': ?before,
-      },
+      queryParameters: {'page': page, 'limit': limit, 'before': ?before},
       dataKey: 'data',
       // `ApiResponseHandler` réenveloppe les listes sous `data` : cf. le même
       // motif dans la source du support.
