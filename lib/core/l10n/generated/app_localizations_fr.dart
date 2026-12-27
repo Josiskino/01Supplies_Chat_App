@@ -1709,4 +1709,26 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get chatTypingLabel => 'En train d’écrire…';
+
+  @override
+  String get settingsNotifications => 'Notifications';
+
+  @override
+  String get settingsHelpCenter => 'Centre d’aide';
+
+  @override
+  String get settingsReportProblem => 'Signaler un problème';
+
+  @override
+  String get settingsTerms => 'Conditions d’utilisation';
+
+  @override
+  String get settingsPrivacy => 'Politique de confidentialité';
+
+  @override
+  String get linkOpenFailed => 'Impossible d’ouvrir ce lien sur cet appareil.';
+
+  @override
+  String get forgotPasswordHelp =>
+      'Pour réinitialiser votre mot de passe, adressez-vous à l’administrateur de votre équipe.';
 }

@@ -330,7 +330,10 @@ class _LoginForm extends StatelessWidget {
 
         Center(
           child: TextButton(
-            onPressed: () {},
+            // Accounts are created and reset by the team administrator.
+            onPressed: () => ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text(l10n.forgotPasswordHelp))),
             style: TextButton.styleFrom(
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(

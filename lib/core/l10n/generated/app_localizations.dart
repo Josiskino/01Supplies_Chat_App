@@ -3151,6 +3151,48 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'En train d’écrire…'**
   String get chatTypingLabel;
+
+  /// No description provided for @settingsNotifications.
+  ///
+  /// In fr, this message translates to:
+  /// **'Notifications'**
+  String get settingsNotifications;
+
+  /// No description provided for @settingsHelpCenter.
+  ///
+  /// In fr, this message translates to:
+  /// **'Centre d’aide'**
+  String get settingsHelpCenter;
+
+  /// No description provided for @settingsReportProblem.
+  ///
+  /// In fr, this message translates to:
+  /// **'Signaler un problème'**
+  String get settingsReportProblem;
+
+  /// No description provided for @settingsTerms.
+  ///
+  /// In fr, this message translates to:
+  /// **'Conditions d’utilisation'**
+  String get settingsTerms;
+
+  /// No description provided for @settingsPrivacy.
+  ///
+  /// In fr, this message translates to:
+  /// **'Politique de confidentialité'**
+  String get settingsPrivacy;
+
+  /// No description provided for @linkOpenFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d’ouvrir ce lien sur cet appareil.'**
+  String get linkOpenFailed;
+
+  /// No description provided for @forgotPasswordHelp.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pour réinitialiser votre mot de passe, adressez-vous à l’administrateur de votre équipe.'**
+  String get forgotPasswordHelp;
 }
 
 class _AppLocalizationsDelegate
