@@ -728,14 +728,26 @@ void main() {
       expect(client.sent.last['reply_to'], 'm');
       expect(find.textContaining('Envoi non confirmé'), findsNothing);
 
-      // The call asks the customer first, and only once confirmed.
+      // The tap asks a customer who has not allowed calls, with no other step.
       await tester.tap(find.byTooltip('Appeler'));
-      await tester.pumpAndSettle();
-      expect(client.sent.last['operation'], 'send');
-      await tester.tap(find.text('Envoyer la demande'));
       await tester.pumpAndSettle();
       expect(client.sent.last['operation'], 'call_permission');
       expect(find.textContaining('Demande envoyée'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      // A second tap says it was already asked, and sends nothing more.
+      client.permission = {
+        'can_call': false,
+        'can_request': false,
+        'status': 'pending',
+        'reason': null,
+      };
+      final before = client.sent.length;
+      await tester.tap(find.byTooltip('Appeler'));
+      await tester.pumpAndSettle();
+      expect(client.sent.length, before);
+      expect(find.textContaining('déjà été envoyée'), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
 

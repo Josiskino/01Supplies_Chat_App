@@ -14,10 +14,11 @@ import '../call/call_screen.dart' show RoundCallButton;
 import '../call/widgets/call_backdrop.dart';
 import '../calls/widgets/agent_call_widgets.dart';
 
-/// Opens a small window that says whether [customer] can be called, asks for
-/// their permission when they have not given it, then places the call.
+/// Opens a small window that says whether [customer] can be called, then
+/// places the call.
 ///
-/// Nothing is sent to the customer before the agent confirms.
+/// A customer who has not allowed calls is asked at once: the tap on the
+/// phone is the request.
 Future<void> startWhatsAppCall(
   BuildContext context,
   WidgetRef ref,
@@ -102,7 +103,13 @@ class _CallDialogState extends State<_CallDialog> {
         _message = _reason(reason);
       }
     });
+    if (_canRequest) await _request();
   }
+
+  bool get _canCall => _message == null && _permission?['can_call'] == true;
+
+  bool get _canRequest =>
+      _message == null && !_canCall && _permission?['can_request'] == true;
 
   static String _reason(String code) => switch (code) {
     'CALL_NOT_ELIGIBLE' =>
@@ -124,7 +131,7 @@ class _CallDialogState extends State<_CallDialog> {
       _requested = refusal == null;
       _message = refusal == null
           ? 'Demande envoyée. Vous pourrez appeler dès que ${widget.customer} aura accepté dans WhatsApp.'
-          : 'La demande n’est pas partie. WhatsApp en accepte une par 24 heures, pendant que le client vous écrit.';
+          : 'La demande n’est pas partie. Réessayez dans un instant.';
     });
   }
 
@@ -132,9 +139,7 @@ class _CallDialogState extends State<_CallDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final permission = _permission;
-    final canCall = _message == null && permission?['can_call'] == true;
-    final canRequest =
-        _message == null && !canCall && permission?['can_request'] == true;
+    final canCall = _canCall;
     final checking = _message == null && permission == null;
     final text =
         _message ??
@@ -142,31 +147,28 @@ class _CallDialogState extends State<_CallDialog> {
             ? 'Vérification…'
             : canCall
             ? 'Appeler ${widget.customer} sur WhatsApp ?'
-            : canRequest
-            ? '${widget.customer} doit d’abord accepter vos appels. Envoyer la demande d’autorisation sur WhatsApp ?'
-            : 'La demande d’autorisation a déjà été envoyée, ou le client n’a pas écrit depuis 24 heures. Vous pourrez appeler dès qu’il aura accepté.');
-    final confirm = canCall || canRequest;
+            : _requesting
+            ? '${widget.customer} n’a pas encore autorisé vos appels. Envoi de la demande…'
+            : permission?['status'] == 'pending'
+            ? 'Une demande a déjà été envoyée récemment. Vous pourrez appeler dès que ${widget.customer} aura accepté dans WhatsApp.'
+            : 'WhatsApp ne permet pas d’appeler ce client pour le moment.');
     return AlertDialog(
       icon: Icon(
         _requested ? Icons.check_circle_outline : Iconsax.call,
         color: theme.colorScheme.primary,
       ),
-      title: Text(canRequest ? 'Autorisation d’appel' : 'Appel WhatsApp'),
+      title: const Text('Appel WhatsApp'),
       content: Text(text, textAlign: TextAlign.center),
       actionsAlignment: MainAxisAlignment.center,
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: Text(confirm ? LocalizationHelper.of(context).cancel : 'OK'),
+          child: Text(canCall ? LocalizationHelper.of(context).cancel : 'OK'),
         ),
-        if (confirm)
+        if (canCall)
           FilledButton(
-            onPressed: _requesting
-                ? null
-                : canCall
-                ? () => Navigator.pop(context, true)
-                : _request,
-            child: Text(canCall ? 'Appeler' : 'Envoyer la demande'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Appeler'),
           ),
       ],
     );
