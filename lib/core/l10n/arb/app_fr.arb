@@ -849,5 +849,12 @@
   "chatTypingLabel": "En train d’écrire…",
   "@chatTypingLabel": {
     "description": "Spoken label of the bubble shown while the other side types."
-  }
+  },
+  "settingsNotifications": "Notifications",
+  "settingsHelpCenter": "Centre d’aide",
+  "settingsReportProblem": "Signaler un problème",
+  "settingsTerms": "Conditions d’utilisation",
+  "settingsPrivacy": "Politique de confidentialité",
+  "linkOpenFailed": "Impossible d’ouvrir ce lien sur cet appareil.",
+  "forgotPasswordHelp": "Pour réinitialiser votre mot de passe, adressez-vous à l’administrateur de votre équipe."
 }

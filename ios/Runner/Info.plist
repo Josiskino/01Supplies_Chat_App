@@ -87,5 +87,7 @@
 	<array>
 		<string>remote-notification</string>
 	<string>audio</string><string>voip</string></array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 </dict>
 </plist>

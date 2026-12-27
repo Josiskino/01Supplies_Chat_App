@@ -1696,4 +1696,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatTypingLabel => 'Typing…';
+
+  @override
+  String get settingsNotifications => 'Notifications';
+
+  @override
+  String get settingsHelpCenter => 'Help center';
+
+  @override
+  String get settingsReportProblem => 'Report a problem';
+
+  @override
+  String get settingsTerms => 'Terms of use';
+
+  @override
+  String get settingsPrivacy => 'Privacy policy';
+
+  @override
+  String get linkOpenFailed => 'This link cannot be opened on this device.';
+
+  @override
+  String get forgotPasswordHelp =>
+      'To reset your password, contact your team administrator.';
 }

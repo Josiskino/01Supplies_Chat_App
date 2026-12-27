@@ -66,6 +66,7 @@ dependencies:
   # ── Configuration & stockage ──────────────────────────────────────────────
   flutter_dotenv: ^6.0.0
   shared_preferences: ^2.5.4
+  package_info_plus: ^9.0.0
 
   # ── Observabilité ─────────────────────────────────────────────────────────
   logger: ^2.6.2

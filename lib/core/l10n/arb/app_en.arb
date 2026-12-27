@@ -668,5 +668,12 @@
   "contactCall": "Call",
   "chatPhotoDeleteText": "Delete text",
   "avatarCardMessage": "Send a message",
-  "chatTypingLabel": "Typing…"
+  "chatTypingLabel": "Typing…",
+  "settingsNotifications": "Notifications",
+  "settingsHelpCenter": "Help center",
+  "settingsReportProblem": "Report a problem",
+  "settingsTerms": "Terms of use",
+  "settingsPrivacy": "Privacy policy",
+  "linkOpenFailed": "This link cannot be opened on this device.",
+  "forgotPasswordHelp": "To reset your password, contact your team administrator."
 }
