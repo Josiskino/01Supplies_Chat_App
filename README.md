@@ -145,6 +145,12 @@ même environnement.
   L'app affiche `holder`, `can_take_over` et `can_resume` sans rien déduire
   (`WhatsAppHolder`). Prendre la place de quelqu'un demande une confirmation
   et le droit de voir toute la ligne.
+- **Qui a écrit.** Comme dans la messagerie interne, chaque bulle de l'équipe
+  porte le nom de l'agent, ou « IA Wattisend » ; le client ne le voit pas. Le nom
+  se saisit dans Wattisend (Intégrations partenaires › Modifier). S'il manque,
+  `WattisendSession` y met le prénom et le nom du compte connecté
+  (`POST /connect/me`) ; sans nom, l'adresse e-mail s'affiche. « Équipe » :
+  message écrit sur le téléphone de la ligne, ou auteur inconnu.
 - **Boutons, listes et liens.** Ils viennent du champ `interactive` de chaque
   message et s'affichent en bas de la bulle, comme chez le client. Seuls les
   liens et les listes s'ouvrent.

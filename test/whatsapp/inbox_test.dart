@@ -118,6 +118,9 @@ class FakeClient implements ApiClientInterface {
   };
   bool identityOffline = false;
   bool denied = false;
+
+  /// The name Wattisend knows; without the key, a server that has none.
+  Map<String, dynamic> known = {};
   bool mine = false;
   bool window = true;
   bool writable = false;
@@ -189,7 +192,7 @@ class FakeClient implements ApiClientInterface {
     }
     return ApiSuccess(
       data: path.endsWith('/me')
-          ? {'permissions': permissions, 'socket_io': socketEnabled}
+          ? {'permissions': permissions, 'socket_io': socketEnabled, ...known}
           : path.endsWith('/templates')
           ? {
               'items': [
@@ -359,6 +362,37 @@ void main() {
       await updates.changes.close();
     },
   );
+
+  test('the agent gives their name once, when Wattisend has none', () async {
+    final client = FakeClient();
+    WattisendSession open() {
+      final session = WattisendSession(
+        client,
+        client.direct,
+        WhatsAppUpdates(),
+        () => true,
+        name: () => 'Kofi Mensah',
+      );
+      addTearDown(session.dispose);
+      return session;
+    }
+
+    await open().refreshPermissions();
+    client.known = {'name': 'Kofi, accueil'};
+    await open().refreshPermissions();
+    await Future<void>.delayed(Duration.zero);
+    expect(client.writes, isEmpty);
+
+    client.known = {'name': null};
+    final session = open();
+    await session.refreshPermissions();
+    await session.refreshPermissions();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(client.writes, [
+      {'name': 'Kofi Mensah'},
+    ]);
+    expect(client.requests.last.uri.path, '/api/v1/connect/me');
+  });
 
   test('A refused socket keeps the inbox open and reconnects later', () async {
     final client = FakeClient()..socketEnabled = true;

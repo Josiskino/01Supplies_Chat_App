@@ -12,6 +12,7 @@ import '../../../config/theme/design_tokens.dart';
 import '../../../core/constants/app_ui_route.dart';
 import '../../../core/platform/platform_ui.dart';
 import '../../../core/platform/platform_ui_provider.dart';
+import '../../../core/providers/auth/auth_provider.dart';
 import '../../../core/providers/location/location_provider.dart';
 import '../../../core/providers/media/media_provider.dart';
 import '../../../core/providers/messaging/draft_provider.dart';
@@ -481,7 +482,10 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(context, agent['id']),
                     child: Text(
-                      (agent['email'] ?? agent['subject'] ?? agent['id'])
+                      (agent['name'] ??
+                              agent['email'] ??
+                              agent['subject'] ??
+                              agent['id'])
                           .toString(),
                     ),
                   ),
@@ -579,7 +583,7 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
     setState(
       () => _replyTo = ChatReplyPreview(
         messageId: reply.messageId,
-        author: reply.author,
+        author: _view().authorOf(message.id) ?? reply.author,
         isVoice: reply.isVoice,
         text: excerpt.isEmpty && row != null
             ? WhatsAppMessageView.summary(row)
@@ -939,6 +943,7 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
     repository: _repository,
     thread: _id,
     customer: _customer,
+    me: ref.read(currentUserProvider)?.displayName,
   );
 
   Widget _messages(WhatsAppMessageView view, {required bool selecting}) {

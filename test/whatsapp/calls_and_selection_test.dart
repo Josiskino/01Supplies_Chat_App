@@ -127,6 +127,28 @@ class RichClient extends FakeClient {
             'status': 'read',
             'at': iso(12),
             'edited_at': iso(12, 4),
+            'sender': {'id': 'kofi', 'name': 'Kofi Mensah', 'mine': false},
+          },
+          {
+            'id': 'mine',
+            'direction': 'outbound',
+            'type': 'text',
+            'author': 'team',
+            'text': 'Je vérifie le stock.',
+            'status': 'read',
+            'at': iso(11, 58),
+            'sender': {'id': 'me', 'name': 'Agent', 'mine': true},
+          },
+          {
+            'id': 'phone',
+            'direction': 'outbound',
+            'type': 'text',
+            'author': 'team',
+            'text': 'Un instant.',
+            'status': 'read',
+            'at': iso(11, 57),
+            'reply_to': 'mine',
+            'sender': null,
           },
           {
             'id': 'deleted',
@@ -345,7 +367,13 @@ void main() {
       findsOneWidget,
     );
     expect(said('Modifié'), findsOneWidget);
+    // Each bubble of the team is signed, as in the internal messaging.
     expect(find.text('IA Wattisend'), findsOneWidget);
+    expect(find.text('Kofi Mensah'), findsOneWidget);
+    expect(find.text('Agent A'), findsOneWidget);
+    expect(find.text('Équipe'), findsOneWidget);
+    expect(find.text('Vous'), findsOneWidget);
+    expect(top(find.text('Kofi Mensah')), lessThan(top(said('à 15 h'))));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(minutes: 2));
   });
@@ -378,7 +406,7 @@ void main() {
     expect(find.byType(ConversationHeader), findsNothing);
     expect(find.byType(MessageComposer), findsNothing);
     // A deleted message cannot be picked: the others can.
-    expect(find.byType(SelectableMessage), findsNWidgets(4));
+    expect(find.byType(SelectableMessage), findsNWidgets(6));
     await tester.tapAt(tester.getCenter(said('Avez-vous')));
     await tester.pumpAndSettle();
     expect(find.text('Transférer (2)'), findsOneWidget);
