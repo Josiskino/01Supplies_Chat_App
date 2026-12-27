@@ -22,6 +22,10 @@ class WhatsAppSnapshot {
   List<WhatsAppRow> conversations = [];
   String? next;
 
+  /// Conversations older than [conversations], read for the contacts only and
+  /// never written to the device.
+  List<WhatsAppRow> older = [];
+
   /// Finished calls, from the latest, and the cursor of the older ones.
   List<WhatsAppRow> calls = [];
   String? nextCalls;

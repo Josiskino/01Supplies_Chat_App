@@ -24,6 +24,7 @@ import '../../../core/providers/messaging/message_provider.dart';
 import '../../../core/services/chat_sounds.dart';
 import '../../../core/services/current_location_service.dart';
 import '../../../core/services/document_file_service.dart';
+import '../../../core/utils/chat_contact_message.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/document_attachment_policy.dart';
 import '../../../core/utils/localization_helper.dart';
@@ -47,6 +48,7 @@ import 'contact_info_screen.dart';
 import 'thread_media.dart';
 import 'thread_header_name.dart';
 import 'widgets/call_trace.dart';
+import 'widgets/chat_contact_actions.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/deleted_message.dart';
 import 'widgets/message_selection.dart';
@@ -639,6 +641,13 @@ class _ConversationDetailScreenState
       const SnackBar(content: Text('Message non envoyé. Réessayez.')),
     );
     return false;
+  }
+
+  /// One message per card, in the order they were picked.
+  Future<void> _sendContacts(List<ChatContact> contacts) async {
+    for (final contact in contacts) {
+      if (!mounted || !await _send(contact.encode())) return;
+    }
   }
 
   // ───────────────────────────── Location ─────────────────────────────
@@ -1433,6 +1442,7 @@ class _ConversationDetailScreenState
                     _sendFiles(paths, MessageType.image, content: caption),
                 onPickDocument: _sendDocument,
                 onPickVideo: (file) => _sendDocument(file, isVideo: true),
+                onSendContacts: _sendContacts,
                 onShareLiveLocation:
                     _live == null &&
                         ref.read(currentLocationServiceProvider).isAvailable &&
@@ -1558,6 +1568,8 @@ class _ConversationDetailScreenState
         location,
         moreActions: canShowActions ? showActions : null,
       ),
+      onContact: (contact, action) =>
+          unawaited(runChatContactAction(context, ref, contact, action)),
       isFirstOfGroup: position.isFirst,
       isLastOfGroup: position.isLast,
       starred: marks.stars.contains(message.id),

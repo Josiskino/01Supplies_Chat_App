@@ -20,7 +20,7 @@ import '../providers/realtime/realtime_provider.dart';
 import '../providers/auth/auth_status_provider.dart';
 import '../auth/auth_gate.dart';
 import '../utils/app_logger.dart';
-import '../utils/chat_location_message.dart';
+import '../utils/chat_contact_message.dart';
 import '../utils/document_attachment_policy.dart';
 import '../utils/video_attachment_policy.dart';
 import 'chat_image_cache.dart';
@@ -503,10 +503,8 @@ class MessageEventsService with WidgetsBindingObserver {
       IncomingMessage(
         conversationId: id,
         author: author.isEmpty ? 'Nouveau message' : author,
-        preview: ChatLocation.isLocationMessage(content)
-            ? '${ChatLocation.marker} ${ChatLocation.label}'
-            : content.isNotEmpty
-            ? content
+        preview: content.isNotEmpty
+            ? chatCardLabel(content) ?? content
             : switch (data['type']) {
                 'audio' => '🎤 Note vocale',
                 'image' => '📷 Photo',

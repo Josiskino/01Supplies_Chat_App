@@ -17,6 +17,7 @@ import '../../../../core/constants/app_ui_route.dart';
 import '../../../../core/platform/platform_ui_provider.dart';
 import '../../../../core/utils/chat_link.dart';
 import '../../../../core/utils/document_attachment_policy.dart';
+import '../../../../core/utils/chat_contact_message.dart';
 import '../../../../core/utils/localization_helper.dart';
 import '../../../../core/utils/video_attachment_policy.dart';
 import '../../../shared/models/conversation_view_data.dart';
@@ -27,6 +28,7 @@ import 'attachment_menu.dart';
 import 'chat_link_preview.dart';
 import 'composer_panel.dart';
 import 'composer_tools.dart';
+import 'contact_picker.dart';
 import 'voice_capture_gesture.dart';
 
 /// Zone de saisie d'un message, présentation mobile.
@@ -59,7 +61,7 @@ class MessageComposer extends ConsumerStatefulWidget {
     this.onTyping,
     this.initialText = '',
     this.onDraftChanged,
-    this.onContactDraft,
+    this.onSendContacts,
     this.restorationId,
   });
 
@@ -67,7 +69,9 @@ class MessageComposer extends ConsumerStatefulWidget {
   final ValueChanged<bool>? onTyping;
   final String initialText;
   final ValueChanged<String>? onDraftChanged;
-  final ValueChanged<String>? onContactDraft;
+
+  /// Sends contact cards. Null leaves the choice greyed out.
+  final ValueChanged<List<ChatContact>>? onSendContacts;
   final String? restorationId;
   final String? placeholder;
   final FocusNode? focusNode;
@@ -363,23 +367,10 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
     return view.viewPadding.bottom / view.devicePixelRatio;
   }
 
+  /// Cards leave on their own: what is being written stays in the field.
   Future<void> _pickContact() async {
-    final before = _controller.value;
-    final contact = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * .88,
-      ),
-      builder: (_) => const ComposerContactSheet(),
-    );
-    if (!mounted || contact == null || before.text != _controller.text) return;
-    _applyDraft(insertDraft(before, contact));
-    if (_controller.text.trim() == contact.trim()) {
-      widget.onContactDraft?.call(contact.trim());
-    }
+    final contacts = await showContactPicker(context);
+    if (mounted && contacts != null) widget.onSendContacts?.call(contacts);
   }
 
   Future<void> _openAttachments(BuildContext context) async {
@@ -449,7 +440,7 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
         label: l10n.composeToolsContact,
         icon: Icons.person_rounded,
         color: AttachmentColors.contact,
-        action: widget.onSend != null ? _pickContact : null,
+        action: widget.onSendContacts != null ? _pickContact : null,
       ),
       if (mobile)
         (

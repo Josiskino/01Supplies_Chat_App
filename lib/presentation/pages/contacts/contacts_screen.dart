@@ -17,6 +17,8 @@ import '../../desktop/widgets/presence_avatar.dart';
 import '../../widgets/common/empty_state_widget.dart';
 import '../../widgets/common/platform_page.dart';
 import '../../widgets/common/platform_refresh.dart';
+import '../../widgets/contacts/contact_kind_chip.dart';
+import '../../widgets/profile_photo/tappable_avatar.dart';
 import '../../widgets/search/custom_search_bar.dart';
 
 /// Merged directory of drivers, vendors (accounts and stores) and the
@@ -136,7 +138,11 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen>
     );
     final filterKind = _filter.kind;
     final unavailableHere = filterKind == null
-        ? directory.unavailable.length == ContactKind.values.length
+        ? ContactFilter.values.every(
+            (filter) =>
+                filter.kind == null ||
+                directory.unavailable.contains(filter.kind),
+          )
         : directory.unavailable.contains(filterKind);
 
     return PlatformPage(
@@ -251,12 +257,6 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen>
   }
 }
 
-String _kindLabel(AppLocalizations l10n, ContactKind kind) => switch (kind) {
-  ContactKind.driver => l10n.contactsKindDriver,
-  ContactKind.vendor => l10n.contactsKindVendor,
-  ContactKind.client => l10n.contactsKindClient,
-};
-
 class _FilterTabs extends StatelessWidget {
   const _FilterTabs({required this.selected, required this.onChanged});
 
@@ -325,7 +325,7 @@ class _UnavailableNotice extends StatelessWidget {
     final theme = Theme.of(context);
     final names = [
       for (final kind in ContactKind.values)
-        if (kinds.contains(kind)) _kindLabel(l10n, kind),
+        if (kinds.contains(kind)) contactKindLabel(l10n, kind),
     ].join(', ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -362,7 +362,6 @@ class _ContactRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final l10n = LocalizationHelper.of(context);
     final muted = DesignTokens.getTextColorWithOpacity(context, 0.58);
     final stores = contact.storeNames
         .where(
@@ -382,10 +381,15 @@ class _ContactRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              PresenceAvatar(
+              TappableAvatar(
+                photoUrl: contact.avatarUrl,
                 name: contact.name,
-                avatarUrl: contact.avatarUrl,
-                size: DesignTokens.avatarL,
+                heroTag: 'profile-photo:contacts:${contact.key}',
+                child: PresenceAvatar(
+                  name: contact.name,
+                  avatarUrl: contact.avatarUrl,
+                  size: DesignTokens.avatarL,
+                ),
               ),
               const SizedBox(width: DesignTokens.spaceM),
               Expanded(
@@ -414,10 +418,7 @@ class _ContactRow extends StatelessWidget {
                       children: [
                         for (final kind in ContactKind.values)
                           if (contact.kinds.contains(kind))
-                            _KindChip(
-                              kind: kind,
-                              label: _kindLabel(l10n, kind),
-                            ),
+                            ContactKindChip(kind: kind),
                         if (phone != null)
                           _Meta(icon: Iconsax.call, label: phone, color: muted),
                       ],
@@ -447,43 +448,6 @@ class _ContactRow extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KindChip extends StatelessWidget {
-  const _KindChip({required this.kind, required this.label});
-
-  final ContactKind kind;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final color = switch (kind) {
-      ContactKind.driver => scheme.primary,
-      ContactKind.vendor => scheme.tertiary,
-      ContactKind.client => Color.lerp(
-        scheme.secondary,
-        scheme.onSurface,
-        0.40,
-      )!,
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: color.withValues(alpha: 0.65),
-          width: DesignTokens.borderWidthThin,
-        ),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: color,
-          fontWeight: FontWeight.w600,
         ),
       ),
     );

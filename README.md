@@ -47,6 +47,32 @@ en premier et reçoit `delivery` à l'activation de son compte : il est affiché
 « Livreur » (`UserEntity.contactRole`). C'est un affichage seulement ; l'accès à
 01 Chat dépend toujours du premier rôle (`UserEntity.role`).
 
+## Envoyer un contact
+
+Pièce jointe › Contact ouvre le répertoire de A à Z (`ContactPicker`) : comptes
+clients, livreurs et partenaires de 01 Supplies, et personnes qui écrivent sur
+Wattisend. Une étiquette dit d'où vient chacun ; la même personne n'apparaît
+qu'une fois (même compte ou même numéro). L'équipe n'y est pas, même quand un
+collègue a écrit sur WhatsApp ou possède une boutique
+(`ContactDirectory.shareable`). Les comptes clients sont lus à la première
+ouverture et gardés en mémoire seulement. Un contact sans numéro n'est pas listé.
+
+Les numéros sans nom viennent en premier, sous `#`. Dans l'alphabet à droite,
+seule la lettre affichée en haut de la liste est en violet. Toucher l'avatar
+montre la photo quand le compte 01 Supplies en a une (WhatsApp n'en donne pas) ;
+sinon le geste vaut un appui sur la ligne.
+
+Un appui long commence une sélection, gardée quand on cherche ou qu'on filtre.
+« Envoyer » montre alors la liste à relire : on y retire quelqu'un ou on choisit
+son numéro. Il part un message par contact, dans l'ordre choisi.
+
+Rien ne part avant « Envoyer » sur la fiche. Vers WhatsApp, c'est une vraie carte
+de contact. En messagerie interne, le serveur ne garde que du texte : la carte y
+voyage sous la forme `👤 Nom` puis un numéro par ligne (`ChatContact`), et l'app
+la redessine. Les autres apps 01 Supplies et les anciennes versions affichent ce
+texte. « Message » ouvre la conversation Wattisend de la personne si elle existe,
+sinon WhatsApp.
+
 ## Transférer des messages
 
 Choisir les destinataires ferme l'écran aussitôt. `MessageForwarder` place les

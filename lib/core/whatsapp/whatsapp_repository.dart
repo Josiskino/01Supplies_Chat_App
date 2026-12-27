@@ -125,6 +125,16 @@ class WhatsAppRepository extends ChangeNotifier {
   List<WhatsAppRow> get conversations => _data.conversations;
   bool get hasMore => _data.next != null;
 
+  /// Everyone who writes to the team, as far as [readEveryone] went.
+  List<WhatsAppRow> get everyone {
+    final ids = {for (final row in _data.conversations) row['id']};
+    return [
+      ..._data.conversations,
+      for (final row in _data.older)
+        if (!ids.contains(row['id'])) row,
+    ];
+  }
+
   /// Something can be shown, even without a connection.
   bool get hasContent => _data.conversations.isNotEmpty || _loaded;
   bool _loaded = false;
@@ -405,6 +415,33 @@ class WhatsAppRepository extends ChangeNotifier {
     ]..sort((a, b) => _compare(b['last_at'], a['last_at']));
     _data.next = page['next_cursor'] as String?;
     unawaited(_store.saveInbox(owner));
+    _notify();
+  }
+
+  /// Pages of [readEveryone]: a cursor that never ends must not keep reading.
+  static const _maxPages = 100;
+
+  Future<void>? _readingEveryone;
+
+  /// Reads the conversations the inbox did not reach yet, for the contacts.
+  /// The inbox itself does not grow: it would slow down for nothing.
+  Future<void> readEveryone() => _readingEveryone ??= _readEveryone()
+      .whenComplete(() => _readingEveryone = null);
+
+  Future<void> _readEveryone() async {
+    await _ready;
+    if (!_loaded) await refresh();
+    final data = _data;
+    final rows = <WhatsAppRow>[];
+    var cursor = data.next;
+    for (var i = 0; cursor != null && i < _maxPages; i++) {
+      final page = await _page('conversations', cursor: cursor);
+      if (page == null) break;
+      rows.addAll((page['items'] as List).cast<WhatsAppRow>());
+      cursor = page['next_cursor'] as String?;
+    }
+    if (_disposed || !identical(data, _data) || rows.isEmpty) return;
+    data.older = rows;
     _notify();
   }
 

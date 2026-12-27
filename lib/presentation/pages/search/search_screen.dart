@@ -14,6 +14,7 @@ import '../../../core/providers/messaging/thread_marks_provider.dart';
 import '../../../core/providers/messaging/thread_snapshot_store.dart';
 import '../../../config/theme/design_tokens.dart';
 import '../../../core/utils/chat_link.dart';
+import '../../../core/utils/chat_contact_message.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../domain/entity/messaging/conversation_list_entry.dart';
@@ -103,6 +104,7 @@ enum MessageFilter {
 
 String messagePreview(MessageEntity m, AppLocalizations l) {
   if (ChatLocation.isLocationMessage(m.content)) return l.chatLocationTitle;
+  if (chatCardLabel(m.content) case final label?) return label;
   if (m.type == MessageType.audio) return l.threadToolsVoice;
   if (m.content.trim().isNotEmpty) {
     return m.content.trim().replaceAll(RegExp(r'\s+'), ' ');

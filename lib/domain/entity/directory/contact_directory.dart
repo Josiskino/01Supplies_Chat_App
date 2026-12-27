@@ -39,6 +39,112 @@ abstract final class ContactDirectory {
     );
   }
 
+  /// A client account as a directory row. Nearly every account also holds the
+  /// client role, so a driver or a vendor keeps that label only.
+  static DirectoryContactEntity fromClient(UserEntity user) {
+    final contact = fromUser(user, ContactKind.client);
+    if (contact.kinds.length == 1) return contact;
+    return DirectoryContactEntity(
+      key: contact.key,
+      userId: contact.userId,
+      name: contact.name,
+      kinds: {...contact.kinds}..remove(ContactKind.client),
+      phones: contact.phones,
+      email: contact.email,
+      avatarUrl: contact.avatarUrl,
+    );
+  }
+
+  /// Someone who writes to the team on WhatsApp, or `null` without a number:
+  /// WhatsApp can hide it behind a username.
+  static DirectoryContactEntity? fromWhatsApp({
+    required String conversation,
+    required String? name,
+    required String? phone,
+  }) {
+    final digits = phone?.replaceAll(RegExp(r'\D'), '') ?? '';
+    if (digits.length < 8) return null;
+    final known = name?.trim() ?? '';
+    return DirectoryContactEntity(
+      key: 'whatsapp:$conversation',
+      // Without a name, Wattisend gives the number instead.
+      name: _numberOnly.hasMatch(known) ? '' : known,
+      kinds: const {ContactKind.wattisend},
+      phones: ['+$digits'],
+    );
+  }
+
+  static final _numberOnly = RegExp(r'^[+0-9() .-]+$');
+
+  static const _teamRoles = {
+    UserRole.admin,
+    UserRole.support,
+    UserRole.superAdmin,
+  };
+
+  static bool isTeam(UserEntity user) =>
+      {?user.role, ...user.roles}.any(_teamRoles.contains);
+
+  /// Everyone whose contact card can be sent to somebody: a name or a number
+  /// to show, a number to call, nobody of the [team].
+  ///
+  /// The numbers of the team count too: a colleague who wrote on WhatsApp, or
+  /// opened a store, is still a colleague.
+  static List<DirectoryContactEntity> shareable(
+    Iterable<DirectoryContactEntity> rows, {
+    Iterable<UserEntity> team = const [],
+  }) {
+    final ids = {for (final user in team) user.id};
+    final phones = {
+      for (final user in team)
+        for (final phone in user.phones) ?phoneKey(phone),
+    };
+    final merged = merge([
+      for (final row in rows)
+        if (!ids.contains(row.userId) &&
+            !row.phones.any((phone) => phones.contains(phoneKey(phone))))
+          row,
+    ]);
+    return [
+      for (final row in merged)
+        if (row.phones.any((phone) => phoneKey(phone) != null)) row,
+    ];
+  }
+
+  /// The letter [name] is filed under, `#` when it starts with anything else.
+  static String initial(String name) {
+    final text = normalize(name.trim());
+    if (text.isEmpty) return '#';
+    final code = text.codeUnitAt(0);
+    return code >= 0x61 && code <= 0x7a ? text[0].toUpperCase() : '#';
+  }
+
+  /// What has no letter first (a number without a name, then a name that
+  /// starts with a sign), then A to Z, accent- and case-blind.
+  static List<DirectoryContactEntity> alphabetical(
+    Iterable<DirectoryContactEntity> rows,
+  ) {
+    final keyed = [
+      for (final row in rows)
+        (
+          row: row,
+          text: row.name.trim().isEmpty
+              ? row.phones.join()
+              : normalize(row.name.trim()),
+          at: initial(row.name),
+        ),
+    ];
+    keyed.sort((a, b) {
+      if (a.at != b.at) {
+        if (a.at == '#') return -1;
+        if (b.at == '#') return 1;
+      }
+      final byName = a.text.compareTo(b.text);
+      return byName != 0 ? byName : a.row.key.compareTo(b.row.key);
+    });
+    return [for (final item in keyed) item.row];
+  }
+
   /// A store as a directory row, attached to its owner's account when known.
   static DirectoryContactEntity fromStore(DirectoryStoreEntity store) {
     final ownerId = store.ownerId?.isNotEmpty == true ? store.ownerId : null;

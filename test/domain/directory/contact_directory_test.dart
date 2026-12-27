@@ -131,7 +131,11 @@ void main() {
       ]);
 
       expect(merged, hasLength(1));
-      expect(merged.single.kinds, ContactKind.values.toSet());
+      expect(merged.single.kinds, {
+        ContactKind.driver,
+        ContactKind.vendor,
+        ContactKind.client,
+      });
     });
 
     test('every account role becomes a chip', () {

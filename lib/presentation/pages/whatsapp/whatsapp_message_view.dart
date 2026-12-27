@@ -1,5 +1,6 @@
 import '../../../core/utils/chat_date_formatter.dart';
 import '../../../core/utils/chat_formatting.dart';
+import '../../../core/utils/chat_contact_message.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/whatsapp/whatsapp_repository.dart';
 import '../../../core/whatsapp/whatsapp_store.dart';
@@ -281,7 +282,7 @@ class WhatsAppMessageView {
       return [
         for (final contact in contacts.whereType<Map<dynamic, dynamic>>())
           [
-            '👤 ${contact['name'] ?? ''}'.trim(),
+            '${ChatContact.marker} ${contact['name'] ?? ''}'.trim(),
             for (final phone in contact['phones'] as List? ?? const [])
               whatsAppName(phone.toString()),
           ].join('\n'),
@@ -315,6 +316,7 @@ class WhatsAppMessageView {
   static String summary(WhatsAppRow row) {
     final location = row['location'];
     if (location is Map) return '${ChatLocation.marker} ${ChatLocation.label}';
+    if (chatCardLabel(_text(row)) case final label?) return label;
     final text = _text(row).trim().replaceAll(RegExp(r'\s+'), ' ');
     if (text.isNotEmpty) return ChatFormatting.plain(text);
     return switch (row['type']) {
