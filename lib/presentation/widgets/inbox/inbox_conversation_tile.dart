@@ -189,74 +189,92 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Expanded(
-                      child: ConversationTitle(
-                        name: data.name,
-                        nameStyle: nameStyle,
-                      ),
-                    ),
-                    const SizedBox(width: DesignTokens.spaceS),
-                    if (widget.isMuted) ...[
-                      Icon(
-                        CupertinoIcons.bell_slash_fill,
-                        size: _isDesktop ? 12 : 14,
-                        color: DesignTokens.getTextColorWithOpacity(
-                          context,
-                          DesignTokens.inboxMutedOpacity,
+                LayoutBuilder(
+                  builder: (context, line) => Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: ConversationTitle(
+                          name: data.name,
+                          nameStyle: nameStyle,
                         ),
-                        semanticLabel: LocalizationHelper.of(
-                          context,
-                        ).inboxToolsMuted,
                       ),
-                      const SizedBox(width: DesignTokens.spaceXs),
-                    ],
-                    if (widget.isPinned) ...[
-                      Icon(
-                        CupertinoIcons.pin_fill,
-                        size: _isDesktop ? 12 : 14,
-                        color: DesignTokens.getTextColorWithOpacity(
-                          context,
-                          DesignTokens.inboxMutedOpacity,
+                      const SizedBox(width: DesignTokens.spaceS),
+                      if (widget.isMuted) ...[
+                        Icon(
+                          CupertinoIcons.bell_slash_fill,
+                          size: _isDesktop ? 12 : 14,
+                          color: DesignTokens.getTextColorWithOpacity(
+                            context,
+                            DesignTokens.inboxMutedOpacity,
+                          ),
+                          semanticLabel: LocalizationHelper.of(
+                            context,
+                          ).inboxToolsMuted,
                         ),
-                        semanticLabel: LocalizationHelper.of(
-                          context,
-                        ).inboxPinnedConversation,
-                      ),
-                      const SizedBox(width: DesignTokens.spaceXs),
-                    ],
-                    if (widget.source case final source?)
+                        const SizedBox(width: DesignTokens.spaceXs),
+                      ],
+                      if (widget.isPinned) ...[
+                        Icon(
+                          CupertinoIcons.pin_fill,
+                          size: _isDesktop ? 12 : 14,
+                          color: DesignTokens.getTextColorWithOpacity(
+                            context,
+                            DesignTokens.inboxMutedOpacity,
+                          ),
+                          semanticLabel: LocalizationHelper.of(
+                            context,
+                          ).inboxPinnedConversation,
+                        ),
+                        const SizedBox(width: DesignTokens.spaceXs),
+                      ],
+                      if (widget.source case final source?)
+                        ConstrainedBox(
+                          // Large text shortens the source, never the time.
+                          constraints: BoxConstraints(
+                            maxWidth: math.min(
+                              _isDesktop ? 66 : 84,
+                              line.maxWidth * 0.25,
+                            ),
+                          ),
+                          child: Text(
+                            '${source.label(LocalizationHelper.of(context))} · ',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: timeStyle.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: _sourceColor(theme, source),
+                            ),
+                          ),
+                        ),
                       ConstrainedBox(
-                        // Large text shortens the source, never the time.
+                        // A full date in large text shrinks to leave room for the name.
                         constraints: BoxConstraints(
-                          maxWidth: _isDesktop ? 66 : 84,
+                          maxWidth: line.maxWidth * 0.45,
                         ),
-                        child: Text(
-                          '${source.label(LocalizationHelper.of(context))} · ',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: timeStyle.copyWith(
-                            fontWeight: FontWeight.w600,
-                            color: _sourceColor(theme, source),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            data.timeLabel,
+                            style: timeStyle,
+                            maxLines: 1,
                           ),
                         ),
                       ),
-                    Text(data.timeLabel, style: timeStyle, maxLines: 1),
-                    if (widget.showChevron) ...[
-                      const SizedBox(width: 2),
-                      Icon(
-                        CupertinoIcons.chevron_right,
-                        size: 12,
-                        color: DesignTokens.getTextColorWithOpacity(
-                          context,
-                          0.25,
+                      if (widget.showChevron) ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          CupertinoIcons.chevron_right,
+                          size: 12,
+                          color: DesignTokens.getTextColorWithOpacity(
+                            context,
+                            0.25,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
                 SizedBox(height: gap),
                 Row(
