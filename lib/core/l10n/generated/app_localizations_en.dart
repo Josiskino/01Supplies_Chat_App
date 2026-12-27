@@ -1071,6 +1071,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get contactCardCall => 'Call';
 
   @override
+  String contactCardSelected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count contacts',
+      one: '$count contact',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String contactCardSendCount(int count) {
+    return 'Send ($count)';
+  }
+
+  @override
+  String contactCardRemove(String name) {
+    return 'Remove $name';
+  }
+
+  @override
   String contactCardNumbers(int count) {
     return '$count numbers';
   }

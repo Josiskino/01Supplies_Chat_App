@@ -57,6 +57,15 @@ collègue a écrit sur WhatsApp ou possède une boutique
 (`ContactDirectory.shareable`). Les comptes clients sont lus à la première
 ouverture et gardés en mémoire seulement. Un contact sans numéro n'est pas listé.
 
+Les numéros sans nom viennent en premier, sous `#`. Dans l'alphabet à droite,
+seule la lettre affichée en haut de la liste est en violet. Toucher l'avatar
+montre la photo quand le compte 01 Supplies en a une (WhatsApp n'en donne pas) ;
+sinon le geste vaut un appui sur la ligne.
+
+Un appui long commence une sélection, gardée quand on cherche ou qu'on filtre.
+« Envoyer » montre alors la liste à relire : on y retire quelqu'un ou on choisit
+son numéro. Il part un message par contact, dans l'ordre choisi.
+
 Rien ne part avant « Envoyer » sur la fiche. Vers WhatsApp, c'est une vraie carte
 de contact. En messagerie interne, le serveur ne garde que du texte : la carte y
 voyage sous la forme `👤 Nom` puis un numéro par ligne (`ChatContact`), et l'app

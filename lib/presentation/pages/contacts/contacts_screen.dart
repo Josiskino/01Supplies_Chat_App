@@ -18,6 +18,7 @@ import '../../widgets/common/empty_state_widget.dart';
 import '../../widgets/common/platform_page.dart';
 import '../../widgets/common/platform_refresh.dart';
 import '../../widgets/contacts/contact_kind_chip.dart';
+import '../../widgets/profile_photo/tappable_avatar.dart';
 import '../../widgets/search/custom_search_bar.dart';
 
 /// Merged directory of drivers, vendors (accounts and stores) and the
@@ -380,10 +381,15 @@ class _ContactRow extends StatelessWidget {
           ),
           child: Row(
             children: [
-              PresenceAvatar(
+              TappableAvatar(
+                photoUrl: contact.avatarUrl,
                 name: contact.name,
-                avatarUrl: contact.avatarUrl,
-                size: DesignTokens.avatarL,
+                heroTag: 'profile-photo:contacts:${contact.key}',
+                child: PresenceAvatar(
+                  name: contact.name,
+                  avatarUrl: contact.avatarUrl,
+                  size: DesignTokens.avatarL,
+                ),
               ),
               const SizedBox(width: DesignTokens.spaceM),
               Expanded(

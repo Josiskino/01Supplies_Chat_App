@@ -235,22 +235,25 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
     return true;
   }
 
-  /// WhatsApp has contact cards of its own.
-  void _sendContact(ChatContact contact) {
+  /// WhatsApp has contact cards of its own. They leave one after another, in
+  /// the order they were picked.
+  void _sendContacts(List<ChatContact> contacts) {
     if (!_canSend || !_window) return;
     final reply = _replyTo?.messageId;
     setState(() => _replyTo = null);
-    unawaited(
-      _repository.send(
-        _id,
-        replyTo: reply,
-        attachment: {
-          'type': 'contact',
-          'name': contact.name,
-          'phone': contact.phones.first,
-        },
-      ),
-    );
+    for (final (index, contact) in contacts.indexed) {
+      unawaited(
+        _repository.send(
+          _id,
+          replyTo: index == 0 ? reply : null,
+          attachment: {
+            'type': 'contact',
+            'name': contact.name,
+            'phone': contact.phones.first,
+          },
+        ),
+      );
+    }
   }
 
   Future<void> _sendFiles(
@@ -1133,7 +1136,7 @@ class _WhatsAppThreadScreenState extends ConsumerState<WhatsAppThreadScreen>
               if (typing) _repository.seen(_id, typing: true);
             },
             onSend: _window ? _sendText : null,
-            onSendContact: _window ? _sendContact : null,
+            onSendContacts: _window ? _sendContacts : null,
           ),
       ],
     );

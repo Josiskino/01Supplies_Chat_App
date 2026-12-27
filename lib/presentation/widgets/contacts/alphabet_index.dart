@@ -5,22 +5,40 @@ import 'package:flutter/services.dart';
 ///
 /// Touching a letter, or sliding over them, goes to its section. A letter
 /// nobody is filed under stays faint and leads to the next one that has
-/// someone.
+/// someone. Only the section on screen has the colour of the app.
 class AlphabetIndex extends StatefulWidget {
   const AlphabetIndex({
     super.key,
     required this.available,
+    required this.current,
     required this.onLetter,
   });
 
   static const letters = [
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', //
-    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', '#',
+    '#',
+    'A',
+    'B',
+    'C',
+    'D',
+    'E',
+    'F',
+    'G',
+    'H',
+    'I',
+    'J',
+    'K',
+    'L',
+    'M',
+    'N', //
+    'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
   ];
 
   static const double width = 28;
 
   final Set<String> available;
+
+  /// Letter of the section on screen.
+  final String? current;
   final ValueChanged<String> onLetter;
 
   @override
@@ -87,6 +105,7 @@ class _AlphabetIndexState extends State<AlphabetIndex> {
                       for (final (index, letter) in letters.indexed)
                         Semantics(
                           button: true,
+                          selected: letter == widget.current,
                           onTap: () => _go(index),
                           child: SizedBox(
                             width: AlphabetIndex.width,
@@ -101,10 +120,13 @@ class _AlphabetIndexState extends State<AlphabetIndex> {
                                   fontSize: (extent * 0.72).clamp(7.0, 12.0),
                                   height: 1,
                                   fontWeight: FontWeight.w700,
-                                  color: widget.available.contains(letter)
+                                  color: letter == widget.current
                                       ? colors.primary
                                       : colors.onSurface.withValues(
-                                          alpha: 0.28,
+                                          alpha:
+                                              widget.available.contains(letter)
+                                              ? 0.62
+                                              : 0.24,
                                         ),
                                 ),
                               ),

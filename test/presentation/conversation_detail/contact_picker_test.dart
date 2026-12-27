@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supplies_chat_app/core/constants/app_ui_route.dart';
 import 'package:supplies_chat_app/core/l10n/generated/app_localizations.dart';
 import 'package:supplies_chat_app/core/providers/directory/directory_provider.dart';
 import 'package:supplies_chat_app/core/providers/directory/shareable_contacts_provider.dart';
@@ -51,11 +53,11 @@ final _contacts = ContactDirectory.alphabetical([
   ),
 ]);
 
-Future<List<ChatContact?>> _open(WidgetTester tester) async {
+Future<List<ChatContact>> _open(WidgetTester tester) async {
   tester.view.physicalSize = const Size(390, 800);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final picked = <ChatContact?>[];
+  final picked = <ChatContact>[];
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -73,7 +75,7 @@ Future<List<ChatContact?>> _open(WidgetTester tester) async {
           body: Builder(
             builder: (context) => TextButton(
               onPressed: () async =>
-                  picked.add(await showContactPicker(context)),
+                  picked.addAll(await showContactPicker(context) ?? const []),
               child: const Text('open'),
             ),
           ),
@@ -86,10 +88,27 @@ Future<List<ChatContact?>> _open(WidgetTester tester) async {
   return picked;
 }
 
+/// Letters written in the colour of the app.
+List<String> _violet(WidgetTester tester) {
+  final index = find.byType(AlphabetIndex);
+  final primary = Theme.of(tester.element(index)).colorScheme.primary;
+  return [
+    for (final text in tester.widgetList<Text>(
+      find.descendant(of: index, matching: find.byType(Text)),
+    ))
+      if (text.style?.color == primary) text.data!,
+  ];
+}
+
 void main() {
   testWidgets('one row per person: avatar, number and tag', (tester) async {
     await _open(tester);
     expect(find.byKey(const ValueKey('contact-section-A')), findsOneWidget);
+    // A number nobody named comes before the A.
+    expect(
+      tester.getTopLeft(find.text('+228 92 11 22 33')).dy,
+      lessThan(tester.getTopLeft(find.text('A-contact 0')).dy),
+    );
     final row = find.ancestor(
       of: find.text('A-contact 0'),
       matching: find.byType(InkWell),
@@ -113,19 +132,21 @@ void main() {
     );
     double top(String section) =>
         tester.getTopLeft(find.byKey(ValueKey('contact-section-$section'))).dy;
-    final first = top('A');
+    final first = top('#');
+    expect(_violet(tester), ['#']);
 
     await tester.tap(letter('G'));
     await tester.pumpAndSettle();
     expect(top('G'), moreOrLessEquals(first, epsilon: 1));
     expect(find.text('G-contact 0'), findsOneWidget);
     expect(find.text('A-contact 0'), findsNothing);
+    expect(_violet(tester), ['G']);
 
     await tester.tap(letter('Q'));
     await tester.pumpAndSettle();
     expect(find.text('Zita'), findsOneWidget);
-    // Someone without a name is last, under their number.
-    expect(find.text('+228 92 11 22 33'), findsOneWidget);
+    // Z cannot reach the top of the list, and still is the current letter.
+    expect(_violet(tester), ['Z']);
 
     // Sliding over the letters follows the finger.
     final gesture = await tester.startGesture(tester.getCenter(letter('M')));
@@ -135,6 +156,147 @@ void main() {
     expect(find.text('C-contact 0'), findsOneWidget);
     await gesture.up();
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('the colour follows the list, on one letter only', (
+    tester,
+  ) async {
+    await _open(tester);
+    final seen = <String>[];
+    for (var i = 0; i < 40; i++) {
+      final current = _violet(tester).single;
+      if (seen.isEmpty || seen.last != current) seen.add(current);
+      await tester.drag(find.byType(ListView), const Offset(0, -110));
+      await tester.pumpAndSettle();
+    }
+    expect(seen, [...seen]..sort());
+    expect(seen.take(4), ['#', 'A', 'B', 'C']);
+    expect(seen.last, 'Z');
+  });
+
+  testWidgets('a long press picks several, reviewed before they leave', (
+    tester,
+  ) async {
+    final picked = await _open(tester);
+    await tester.longPress(find.text('A-contact 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Envoyer (1)'), findsOneWidget);
+    await tester.tap(find.text('A-contact 0'));
+    await tester.tap(find.text('A-contact 2'));
+    await tester.pumpAndSettle();
+    // Touched again, someone is no longer picked.
+    await tester.tap(find.text('A-contact 2'));
+    // A search keeps the others.
+    await tester.enterText(find.byType(TextField), 'zita');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Zita'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 contacts'), findsOneWidget);
+
+    await tester.tap(find.text('Envoyer (3)'));
+    await tester.pumpAndSettle();
+    expect(picked, isEmpty);
+    await tester.tap(find.byTooltip('Retirer A-contact 0'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('+228 91 11 22 33'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Envoyer (2)'));
+    await tester.pumpAndSettle();
+    expect(picked, [
+      ChatContact(
+        name: 'A-contact 1',
+        phones: [ChatContact.phoneLabel('90006511')],
+      ),
+      const ChatContact(name: 'Zita', phones: ['+228 91 11 22 33']),
+    ]);
+    expect(find.byType(ContactPicker), findsNothing);
+  });
+
+  testWidgets('the selection can be given up', (tester) async {
+    final picked = await _open(tester);
+    await tester.longPress(find.text('A-contact 1'));
+    await tester.pumpAndSettle();
+    // The cross sits at the edge, clear of the count.
+    expect(
+      tester.getRect(find.byTooltip('Annuler')).right,
+      lessThan(tester.getRect(find.text('1 contact')).left),
+    );
+    await tester.tap(find.byTooltip('Annuler'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Envoyer ('), findsNothing);
+    expect(find.text('Envoyer un contact'), findsOneWidget);
+    expect(picked, isEmpty);
+  });
+
+  testWidgets('touching an avatar shows the photo, then comes back', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (context, _) => Scaffold(
+            body: TextButton(
+              onPressed: () => showContactPicker(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: AppUiRoute.profilePhotoViewer,
+          builder: (_, state) =>
+              Scaffold(body: Text('photo ${(state.extra! as Map)['name']}')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directorySourcesProvider.overrideWith(_Sources.new),
+          directoryAccountsProvider.overrideWith(_Accounts.new),
+          shareableContactsProvider.overrideWithValue(
+            const ContactDirectoryView(
+              contacts: [
+                DirectoryContactEntity(
+                  key: 'photo',
+                  name: 'Afi',
+                  phones: ['90112233'],
+                  avatarUrl: 'https://example.test/afi.jpg',
+                ),
+                DirectoryContactEntity(
+                  key: 'initials',
+                  name: 'Kossi',
+                  phones: ['91112233'],
+                ),
+              ],
+            ),
+          ),
+        ],
+        child: MaterialApp.router(
+          locale: const Locale('fr'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router,
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tap(find.byType(PresenceAvatar).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('photo Afi'), findsOneWidget);
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(ContactPicker), findsOneWidget);
+    // Without a photo, the initials open the card like the rest of the row.
+    await tester.tap(find.byType(PresenceAvatar).last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Envoyer'), findsOneWidget);
   });
 
   testWidgets('filters by source and searches', (tester) async {

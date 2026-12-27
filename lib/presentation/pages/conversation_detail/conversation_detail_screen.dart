@@ -24,6 +24,7 @@ import '../../../core/providers/messaging/message_provider.dart';
 import '../../../core/services/chat_sounds.dart';
 import '../../../core/services/current_location_service.dart';
 import '../../../core/services/document_file_service.dart';
+import '../../../core/utils/chat_contact_message.dart';
 import '../../../core/utils/chat_location_message.dart';
 import '../../../core/utils/document_attachment_policy.dart';
 import '../../../core/utils/localization_helper.dart';
@@ -640,6 +641,13 @@ class _ConversationDetailScreenState
       const SnackBar(content: Text('Message non envoyé. Réessayez.')),
     );
     return false;
+  }
+
+  /// One message per card, in the order they were picked.
+  Future<void> _sendContacts(List<ChatContact> contacts) async {
+    for (final contact in contacts) {
+      if (!mounted || !await _send(contact.encode())) return;
+    }
   }
 
   // ───────────────────────────── Location ─────────────────────────────
@@ -1434,7 +1442,7 @@ class _ConversationDetailScreenState
                     _sendFiles(paths, MessageType.image, content: caption),
                 onPickDocument: _sendDocument,
                 onPickVideo: (file) => _sendDocument(file, isVideo: true),
-                onSendContact: (contact) => _send(contact.encode()),
+                onSendContacts: _sendContacts,
                 onShareLiveLocation:
                     _live == null &&
                         ref.read(currentLocationServiceProvider).isAvailable &&

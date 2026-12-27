@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../config/theme/design_tokens.dart';
@@ -11,12 +12,13 @@ import '../../../../domain/entity/directory/directory_contact_entity.dart';
 import '../../../desktop/widgets/presence_avatar.dart';
 import '../../../widgets/contacts/alphabet_index.dart';
 import '../../../widgets/contacts/contact_kind_chip.dart';
+import '../../../widgets/profile_photo/tappable_avatar.dart';
 import '../../../widgets/search/custom_search_bar.dart';
 
-/// Asks which contact to send, then shows the card before it leaves: a number
+/// Asks which contacts to send, then shows them before they leave: a number
 /// sent to a customer cannot be taken back. `null` when nothing was chosen.
-Future<ChatContact?> showContactPicker(BuildContext context) =>
-    showModalBottomSheet<ChatContact>(
+Future<List<ChatContact>?> showContactPicker(BuildContext context) =>
+    showModalBottomSheet<List<ChatContact>>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -36,7 +38,8 @@ List<String> _numbers(DirectoryContactEntity contact) => [
 String _name(DirectoryContactEntity contact) =>
     contact.name.trim().isEmpty ? _numbers(contact).first : contact.name.trim();
 
-/// The directory from A to Z, one row per person.
+/// The directory from A to Z, one row per person. A tap shows one card, a long
+/// press starts picking several.
 class ContactPicker extends ConsumerStatefulWidget {
   const ContactPicker({super.key});
 
@@ -48,6 +51,9 @@ class _ContactPickerState extends ConsumerState<ContactPicker> {
   final _scroll = ScrollController();
   String _query = '';
   ContactKind? _kind;
+
+  /// Kept while searching and filtering, in the order they were picked.
+  final _selected = <String, DirectoryContactEntity>{};
 
   @override
   void initState() {
@@ -69,17 +75,30 @@ class _ContactPickerState extends ConsumerState<ContactPicker> {
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  Future<void> _choose(DirectoryContactEntity contact) async {
+  void _toggle(DirectoryContactEntity contact) => setState(() {
+    if (_selected.remove(contact.key) == null) {
+      _selected[contact.key] = contact;
+    }
+  });
+
+  void _startSelection(DirectoryContactEntity contact) {
+    HapticFeedback.mediumImpact();
+    _toggle(contact);
+  }
+
+  Future<void> _review(List<DirectoryContactEntity> contacts) async {
     FocusScope.of(context).unfocus();
-    final card = await showModalBottomSheet<ChatContact>(
+    final cards = await showModalBottomSheet<List<ChatContact>>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: 480),
-      builder: (_) => _ContactPreview(contact: contact),
+      builder: (_) => contacts.length == 1
+          ? _ContactPreview(contact: contacts.single)
+          : _ContactsReview(contacts: contacts),
     );
-    if (card != null && mounted) Navigator.of(context).pop(card);
+    if (cards != null && mounted) Navigator.of(context).pop(cards);
   }
 
   @override
@@ -102,13 +121,10 @@ class _ContactPickerState extends ConsumerState<ContactPicker> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         children: [
-          Text(
-            l10n.contactCardTitle,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          _PickerTitle(
+            selected: _selected.length,
+            onCancel: () => setState(_selected.clear),
           ),
-          const SizedBox(height: DesignTokens.spaceM),
           CustomSearchBar(
             hintText: l10n.contactsSearchHint,
             onChanged: (query) {
@@ -157,13 +173,84 @@ class _ContactPickerState extends ConsumerState<ContactPicker> {
                     // A search is already short, and its keyboard leaves no
                     // room for the letters.
                     showIndex: _query.trim().isEmpty,
-                    onTap: _choose,
+                    selected: _selected.isEmpty ? null : _selected.keys.toSet(),
+                    onTap: (contact) => _selected.isEmpty
+                        ? _review([contact])
+                        : _toggle(contact),
+                    onLongPress: (contact) => _selected.isEmpty
+                        ? _startSelection(contact)
+                        : _toggle(contact),
                   ),
           ),
+          if (_selected.isNotEmpty)
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                child: _SendButton(
+                  label: l10n.contactCardSendCount(_selected.length),
+                  onPressed: () => _review(_selected.values.toList()),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+class _PickerTitle extends StatelessWidget {
+  const _PickerTitle({required this.selected, required this.onCancel});
+
+  final int selected;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = LocalizationHelper.of(context);
+    final theme = Theme.of(context);
+    return SizedBox(
+      width: double.infinity,
+      height: 44,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Text(
+            selected == 0
+                ? l10n.contactCardTitle
+                : l10n.contactCardSelected(selected),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          if (selected > 0)
+            PositionedDirectional(
+              start: 6,
+              child: IconButton(
+                tooltip: l10n.cancel,
+                onPressed: onCancel,
+                icon: Icon(Icons.close, color: theme.colorScheme.onSurface),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SendButton extends StatelessWidget {
+  const _SendButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    onPressed: onPressed,
+    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50)),
+    icon: const Icon(Icons.send_rounded, size: 19),
+    label: Text(label),
+  );
 }
 
 class _KindFilter extends StatelessWidget {
@@ -242,21 +329,74 @@ class _KindFilter extends StatelessWidget {
 
 /// Rows and letters have a fixed height, so that a letter leads exactly to
 /// its section without building everything above it.
-class _AlphabeticalList extends StatelessWidget {
+class _AlphabeticalList extends StatefulWidget {
   const _AlphabeticalList({
     required this.contacts,
     required this.controller,
     required this.showIndex,
+    required this.selected,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final List<DirectoryContactEntity> contacts;
   final ScrollController controller;
   final bool showIndex;
+
+  /// Keys of the picked contacts, null when nobody is being picked.
+  final Set<String>? selected;
   final ValueChanged<DirectoryContactEntity> onTap;
+  final ValueChanged<DirectoryContactEntity> onLongPress;
+
+  @override
+  State<_AlphabeticalList> createState() => _AlphabeticalListState();
+}
+
+class _AlphabeticalListState extends State<_AlphabeticalList> {
+  /// The letter touched last and where it led. The last sections cannot reach
+  /// the top of the list: the touched letter still is the current one.
+  (String, double)? _touched;
+
+  void _goTo(String letter, double offset) {
+    final controller = widget.controller;
+    if (!controller.hasClients) return;
+    final target = offset.clamp(0.0, controller.position.maxScrollExtent);
+    _touched = (letter, target);
+    controller.jumpTo(target);
+    // Already there, the list does not move and would not say so.
+    setState(() {});
+  }
+
+  String? _current(Map<String, double> sections) {
+    if (sections.isEmpty) return null;
+    final controller = widget.controller;
+    if (!controller.hasClients) return sections.keys.first;
+    final offset = controller.offset;
+    if (_touched case (
+      final letter,
+      final at,
+    ) when at == offset && sections.containsKey(letter)) {
+      return letter;
+    }
+    final position = controller.position;
+    if (position.hasContentDimensions &&
+        position.maxScrollExtent > 0 &&
+        offset >= position.maxScrollExtent) {
+      return sections.keys.last;
+    }
+    return sections.entries
+            .where((section) => section.value <= offset + 1)
+            .lastOrNull
+            ?.key ??
+        sections.keys.first;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final contacts = widget.contacts;
+    final controller = widget.controller;
+    final showIndex = widget.showIndex;
+    final selected = widget.selected;
     final scaler = MediaQuery.textScalerOf(context);
     final rowExtent = 28 + scaler.scale(38);
     final headerExtent = 12 + scaler.scale(16);
@@ -290,7 +430,9 @@ class _AlphabeticalList extends StatelessWidget {
           key: ValueKey(contact.key),
           contact: contact,
           endInset: showIndex ? AlphabetIndex.width : DesignTokens.spaceL,
-          onTap: () => onTap(contact),
+          selected: selected?.contains(contact.key),
+          onTap: () => widget.onTap(contact),
+          onLongPress: () => widget.onLongPress(contact),
         ),
         final letter => Container(
           key: ValueKey('contact-section-$letter'),
@@ -315,15 +457,13 @@ class _AlphabeticalList extends StatelessWidget {
           top: 0,
           bottom: MediaQuery.paddingOf(context).bottom,
           end: 0,
-          child: AlphabetIndex(
-            available: sections.keys.toSet(),
-            onLetter: (letter) {
-              if (!controller.hasClients) return;
-              final position = controller.position;
-              controller.jumpTo(
-                sections[letter]!.clamp(0.0, position.maxScrollExtent),
-              );
-            },
+          child: ListenableBuilder(
+            listenable: controller,
+            builder: (context, _) => AlphabetIndex(
+              available: sections.keys.toSet(),
+              current: _current(sections),
+              onLetter: (letter) => _goTo(letter, sections[letter]!),
+            ),
           ),
         ),
       ],
@@ -336,76 +476,132 @@ class _PickerRow extends StatelessWidget {
     super.key,
     required this.contact,
     required this.endInset,
+    required this.selected,
     required this.onTap,
+    required this.onLongPress,
   });
 
   final DirectoryContactEntity contact;
   final double endInset;
+
+  /// Null when nobody is being picked.
+  final bool? selected;
   final VoidCallback onTap;
+  final VoidCallback onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final numbers = _numbers(contact);
     final named = contact.name.trim().isNotEmpty;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: EdgeInsetsDirectional.only(
-          start: DesignTokens.spaceL,
-          end: endInset,
-        ),
-        child: Row(
-          children: [
-            PresenceAvatar(
-              name: _name(contact),
-              avatarUrl: contact.avatarUrl,
-              size: 44,
+    final picked = selected == true;
+    return Semantics(
+      selected: selected,
+      child: Material(
+        color: picked
+            ? theme.colorScheme.primary.withValues(alpha: 0.10)
+            : Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: EdgeInsetsDirectional.only(
+              start: DesignTokens.spaceL,
+              end: endInset,
             ),
-            const SizedBox(width: DesignTokens.spaceM),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _name(contact),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontSize: 16,
-                      height: 1.25,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (named || numbers.length > 1)
-                    Text(
-                      numbers.length > 1
-                          ? LocalizationHelper.of(
-                              context,
-                            ).contactCardNumbers(numbers.length)
-                          : numbers.single,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 13,
-                        height: 1.35,
-                        color: DesignTokens.getTextColorWithOpacity(
-                          context,
-                          0.58,
+            child: Row(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    _Photo(contact, size: 44, enabled: selected == null),
+                    if (picked)
+                      PositionedDirectional(
+                        end: -3,
+                        bottom: -3,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: theme.colorScheme.surface,
+                          ),
+                          child: Icon(
+                            Icons.check_circle,
+                            size: 20,
+                            color: theme.colorScheme.primary,
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
+                  ],
+                ),
+                const SizedBox(width: DesignTokens.spaceM),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _name(contact),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge?.copyWith(
+                          fontSize: 16,
+                          height: 1.25,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (named || numbers.length > 1)
+                        Text(
+                          numbers.length > 1
+                              ? LocalizationHelper.of(
+                                  context,
+                                ).contactCardNumbers(numbers.length)
+                              : numbers.single,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 13,
+                            height: 1.35,
+                            color: DesignTokens.getTextColorWithOpacity(
+                              context,
+                              0.58,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: DesignTokens.spaceS),
+                _Kinds(contact),
+              ],
             ),
-            const SizedBox(width: DesignTokens.spaceS),
-            _Kinds(contact),
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// The avatar of a contact. Touching it shows the photo full screen, when
+/// there is one; the initials answer like the rest of the row.
+class _Photo extends StatelessWidget {
+  const _Photo(this.contact, {required this.size, this.enabled = true});
+
+  final DirectoryContactEntity contact;
+  final double size;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => TappableAvatar(
+    photoUrl: contact.avatarUrl,
+    name: _name(contact),
+    heroTag: 'profile-photo:contact-$size:${contact.key}',
+    enabled: enabled,
+    child: PresenceAvatar(
+      name: _name(contact),
+      avatarUrl: contact.avatarUrl,
+      size: size,
+    ),
+  );
 }
 
 class _Kinds extends StatelessWidget {
@@ -455,11 +651,7 @@ class _ContactPreviewState extends State<_ContactPreview> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            PresenceAvatar(
-              name: name,
-              avatarUrl: widget.contact.avatarUrl,
-              size: 76,
-            ),
+            _Photo(widget.contact, size: 76),
             const SizedBox(height: DesignTokens.spaceM),
             Text(
               name,
@@ -503,25 +695,142 @@ class _ContactPreviewState extends State<_ContactPreview> {
               ),
             ],
             const SizedBox(height: DesignTokens.spaceL),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: () => Navigator.of(context).pop(
-                  ChatContact(
-                    name: ChatContact.cleanName(name),
-                    phones: [_number],
-                  ),
-                ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(50),
-                ),
-                icon: const Icon(Icons.send_rounded, size: 19),
-                label: Text(l10n.chatLocationSend),
-              ),
+            _SendButton(
+              label: l10n.chatLocationSend,
+              onPressed: () =>
+                  Navigator.of(context).pop([_card(widget.contact, _number)]),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+ChatContact _card(DirectoryContactEntity contact, String number) =>
+    ChatContact(name: ChatContact.cleanName(_name(contact)), phones: [number]);
+
+/// Several cards before they leave: anyone can be taken out, and the number
+/// to send is chosen for those who have more than one.
+class _ContactsReview extends StatefulWidget {
+  const _ContactsReview({required this.contacts});
+
+  final List<DirectoryContactEntity> contacts;
+
+  @override
+  State<_ContactsReview> createState() => _ContactsReviewState();
+}
+
+class _ContactsReviewState extends State<_ContactsReview> {
+  late final _contacts = [...widget.contacts];
+  late final _chosen = {
+    for (final contact in _contacts) contact.key: _numbers(contact).first,
+  };
+
+  void _remove(DirectoryContactEntity contact) {
+    if (_contacts.length == 1) return Navigator.of(context).pop();
+    setState(() => _contacts.remove(contact));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = LocalizationHelper.of(context);
+    final theme = Theme.of(context);
+    return SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            l10n.contactCardSelected(_contacts.length),
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: DesignTokens.spaceS),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final contact in _contacts) _person(context, contact),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+            child: _SendButton(
+              label: l10n.contactCardSendCount(_contacts.length),
+              onPressed: () => Navigator.of(context).pop([
+                for (final contact in _contacts)
+                  _card(contact, _chosen[contact.key]!),
+              ]),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _person(BuildContext context, DirectoryContactEntity contact) {
+    final l10n = LocalizationHelper.of(context);
+    final theme = Theme.of(context);
+    final muted = DesignTokens.getTextColorWithOpacity(context, 0.58);
+    final numbers = _numbers(contact);
+    final name = _name(contact);
+    return Column(
+      key: ValueKey('contact-review-${contact.key}'),
+      children: [
+        ListTile(
+          contentPadding: const EdgeInsetsDirectional.only(start: 20, end: 8),
+          leading: _Photo(contact, size: 44),
+          title: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: numbers.length > 1
+              ? Text(
+                  l10n.contactCardChooseNumber,
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                )
+              : name == numbers.single
+              ? null
+              : Text(
+                  numbers.single,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 13,
+                    color: muted,
+                  ),
+                ),
+          trailing: IconButton(
+            tooltip: l10n.contactCardRemove(name),
+            onPressed: () => _remove(contact),
+            icon: Icon(Icons.close, size: 20, color: muted),
+          ),
+        ),
+        if (numbers.length > 1)
+          RadioGroup<String>(
+            groupValue: _chosen[contact.key],
+            onChanged: (value) => setState(() => _chosen[contact.key] = value!),
+            child: Column(
+              children: [
+                for (final number in numbers)
+                  RadioListTile<String>(
+                    value: number,
+                    dense: true,
+                    contentPadding: const EdgeInsetsDirectional.only(
+                      start: 60,
+                      end: 20,
+                    ),
+                    title: Text(number, style: theme.textTheme.bodyMedium),
+                  ),
+              ],
+            ),
+          ),
+      ],
     );
   }
 }

@@ -179,12 +179,13 @@ void main() {
           '${c.name}: ${c.kinds.map((k) => k.name).join(' ')}',
       ],
       [
+        // A number nobody named comes first.
+        ': wattisend',
         'Afi: vendor',
         // The account names the person; WhatsApp only adds its tag.
         'Élodie: client wattisend',
         'Kodjo: driver',
         'Zita: wattisend',
-        ': wattisend',
       ],
     );
     // The inbox did not grow for it.

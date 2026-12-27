@@ -119,7 +119,8 @@ abstract final class ContactDirectory {
     return code >= 0x61 && code <= 0x7a ? text[0].toUpperCase() : '#';
   }
 
-  /// From A to Z, accent- and case-blind, then what has no letter.
+  /// What has no letter first (a number without a name, then a name that
+  /// starts with a sign), then A to Z, accent- and case-blind.
   static List<DirectoryContactEntity> alphabetical(
     Iterable<DirectoryContactEntity> rows,
   ) {
@@ -135,8 +136,8 @@ abstract final class ContactDirectory {
     ];
     keyed.sort((a, b) {
       if (a.at != b.at) {
-        if (a.at == '#') return 1;
-        if (b.at == '#') return -1;
+        if (a.at == '#') return -1;
+        if (b.at == '#') return 1;
       }
       final byName = a.text.compareTo(b.text);
       return byName != 0 ? byName : a.row.key.compareTo(b.row.key);

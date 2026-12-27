@@ -125,7 +125,8 @@ void main() {
                   sent.add(text);
                   return true;
                 },
-                onSendContact: (contact) => sent.add(contact.encode()),
+                onSendContacts: (contacts) =>
+                    sent.addAll(contacts.map((contact) => contact.encode())),
                 onPickImages: (_) {},
                 onPickVideo: (_) {},
                 onPickDocument: (_) {},

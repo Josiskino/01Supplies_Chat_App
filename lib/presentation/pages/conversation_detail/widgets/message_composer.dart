@@ -61,7 +61,7 @@ class MessageComposer extends ConsumerStatefulWidget {
     this.onTyping,
     this.initialText = '',
     this.onDraftChanged,
-    this.onSendContact,
+    this.onSendContacts,
     this.restorationId,
   });
 
@@ -70,8 +70,8 @@ class MessageComposer extends ConsumerStatefulWidget {
   final String initialText;
   final ValueChanged<String>? onDraftChanged;
 
-  /// Sends a contact card. Null leaves the choice greyed out.
-  final ValueChanged<ChatContact>? onSendContact;
+  /// Sends contact cards. Null leaves the choice greyed out.
+  final ValueChanged<List<ChatContact>>? onSendContacts;
   final String? restorationId;
   final String? placeholder;
   final FocusNode? focusNode;
@@ -367,10 +367,10 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
     return view.viewPadding.bottom / view.devicePixelRatio;
   }
 
-  /// The card leaves on its own: what is being written stays in the field.
+  /// Cards leave on their own: what is being written stays in the field.
   Future<void> _pickContact() async {
-    final contact = await showContactPicker(context);
-    if (mounted && contact != null) widget.onSendContact?.call(contact);
+    final contacts = await showContactPicker(context);
+    if (mounted && contacts != null) widget.onSendContacts?.call(contacts);
   }
 
   Future<void> _openAttachments(BuildContext context) async {
@@ -440,7 +440,7 @@ class _MessageComposerState extends ConsumerState<MessageComposer>
         label: l10n.composeToolsContact,
         icon: Icons.person_rounded,
         color: AttachmentColors.contact,
-        action: widget.onSendContact != null ? _pickContact : null,
+        action: widget.onSendContacts != null ? _pickContact : null,
       ),
       if (mobile)
         (

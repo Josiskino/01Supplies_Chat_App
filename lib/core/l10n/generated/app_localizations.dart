@@ -2030,6 +2030,24 @@ abstract class AppLocalizations {
   /// **'Appeler'**
   String get contactCardCall;
 
+  /// No description provided for @contactCardSelected.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, one{{count} contact} other{{count} contacts}}'**
+  String contactCardSelected(int count);
+
+  /// No description provided for @contactCardSendCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer ({count})'**
+  String contactCardSendCount(int count);
+
+  /// No description provided for @contactCardRemove.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer {name}'**
+  String contactCardRemove(String name);
+
   /// Shown instead of the number when a contact has several
   ///
   /// In fr, this message translates to:

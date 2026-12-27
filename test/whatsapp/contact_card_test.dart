@@ -69,9 +69,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    tester.widget<MessageComposer>(find.byType(MessageComposer)).onSendContact!(
+    tester
+        .widget<MessageComposer>(find.byType(MessageComposer))
+        .onSendContacts!([
       const ChatContact(name: 'Kossi Doe', phones: ['+228 91 44 55 66']),
-    );
+    ]);
     await tester.pumpAndSettle();
     expect(client.sent.last['operation'], 'send');
     expect(client.sent.last['attachment'], {
@@ -82,8 +84,33 @@ void main() {
     final card = find.byType(ChatContactCards);
     expect(card, findsOneWidget);
 
+    // Several leave one after another, as they were picked.
+    tester
+        .widget<MessageComposer>(find.byType(MessageComposer))
+        .onSendContacts!([
+      const ChatContact(name: 'Un', phones: ['+228 91 00 00 01']),
+      const ChatContact(name: 'Deux', phones: ['+228 91 00 00 02']),
+    ]);
+    await tester.pumpAndSettle();
+    expect(
+      [
+        for (final write in client.sent)
+          if (write['attachment'] case final Map<String, dynamic> card)
+            card['name'],
+      ],
+      ['Kossi Doe', 'Un', 'Deux'],
+    );
+
     // He already writes to the team: « Message » opens that conversation.
-    await tester.tap(find.descendant(of: card, matching: find.text('Message')));
+    await tester.tap(
+      find.descendant(
+        of: find.ancestor(
+          of: find.text('Kossi Doe'),
+          matching: find.byType(ChatContactCards),
+        ),
+        matching: find.text('Message'),
+      ),
+    );
     // A second tap would have been a reaction.
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();

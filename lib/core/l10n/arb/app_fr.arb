@@ -509,6 +509,30 @@
   "contactCardChooseNumber": "Choisissez le numéro à envoyer",
   "contactCardMessage": "Message",
   "contactCardCall": "Appeler",
+  "contactCardSelected": "{count, plural, one{{count} contact} other{{count} contacts}}",
+  "@contactCardSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactCardSendCount": "Envoyer ({count})",
+  "@contactCardSendCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactCardRemove": "Retirer {name}",
+  "@contactCardRemove": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "contactCardNumbers": "{count} numéros",
   "@contactCardNumbers": {
     "description": "Shown instead of the number when a contact has several",
