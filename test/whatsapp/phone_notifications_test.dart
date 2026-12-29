@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,6 +16,7 @@ import 'package:supplies_chat_app/core/services/push_read_receipts.dart';
 import 'package:supplies_chat_app/core/services/push_session_store.dart';
 import 'package:supplies_chat_app/core/services/wattisend_session.dart';
 import 'package:supplies_chat_app/core/whatsapp/whatsapp_phone.dart';
+import 'package:supplies_chat_app/core/whatsapp/whatsapp_phone_calls.dart';
 import 'package:supplies_chat_app/flavors.dart';
 
 /// Android, as the plugin sees it: what is on the screen by identifier.
@@ -83,8 +85,9 @@ class FakeSession implements WattisendSession {
     required String deviceId,
     required String platform,
     required String token,
+    AppleCallToken? callToken,
   }) async {
-    calls.add('$deviceId $platform $token');
+    calls.add(['$deviceId $platform $token', ?callToken?.token].join(' '));
     return online;
   }
 
@@ -93,6 +96,23 @@ class FakeSession implements WattisendSession {
       calls.add('forget $deviceId');
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeApple implements AppleCallTokens {
+  final _changes = StreamController<void>.broadcast();
+  String? token;
+  void change(String value) {
+    token = value;
+    _changes.add(null);
+  }
+
+  @override
+  Stream<void> get changes => _changes.stream;
+  @override
+  Future<AppleCallToken?> read() async => switch (token) {
+    final value? => (token: value, sandbox: true),
+    null => throw PlatformException(code: 'unavailable'),
+  };
 }
 
 PushMessage message(
@@ -231,6 +251,24 @@ void main() {
     await rememberPushPictureOrigin('https://api-dev.wattisend.com');
     expect(await downloadPushPicture('https://example.com/x.png'), isNull);
     expect(await downloadPushPicture('/api/v1/connect/alerts/x'), isNull);
+  });
+
+  test('an iPhone also gives the address of its call screen', () async {
+    final push = FakePush()..phoneToken.value = 'one';
+    final session = FakeSession();
+    final apple = FakeApple();
+    final registration = WhatsAppPhone(push, () => session, apple: apple);
+    addTearDown(registration.dispose);
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 10));
+    registration.sync(allowed: true);
+    await settle();
+    expect(session.calls, ['01chat-installation android one']);
+    apple.change('abcd');
+    await settle();
+    apple.change('abcd');
+    await settle();
+    expect(session.calls.skip(1), ['01chat-installation android one abcd']);
   });
 
   test('the phone is known by Wattisend while the agent has access', () async {

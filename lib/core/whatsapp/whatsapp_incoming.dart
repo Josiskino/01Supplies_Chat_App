@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -13,17 +14,23 @@ import 'whatsapp_repository.dart';
 import 'whatsapp_store.dart';
 
 final whatsAppPhoneCallsProvider = Provider<PhoneCalls?>(
-  (_) => !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-      ? const AndroidPhoneCalls()
-      : null,
+  (_) => switch (defaultTargetPlatform) {
+    TargetPlatform.android => const SystemPhoneCalls(),
+    // The simulator has no phone, and ends the calls it is given.
+    TargetPlatform.iOS
+        when !Platform.environment.containsKey('SIMULATOR_UDID') =>
+      const SystemPhoneCalls(),
+    _ => null,
+  },
 );
 
-/// What rings where the phone does not do it itself: the computers, and an
-/// iPhone with 01 Chat on screen.
+/// What rings where the phone does not do it itself: the computers, and the
+/// iPhone simulator.
 final whatsAppRingerProvider = Provider<DesktopCallAlerts?>((ref) {
   if (defaultTargetPlatform != TargetPlatform.iOS) {
     return ref.watch(desktopCallAlertsProvider);
   }
+  if (ref.watch(whatsAppPhoneCallsProvider) != null) return null;
   final ringer = _InAppRinger();
   ref.onDispose(ringer.dispose);
   return ringer;
@@ -216,7 +223,8 @@ class WhatsAppIncoming extends ChangeNotifier {
     final (id, action) = event;
     if (action == PhoneCallAction.answer) {
       unawaited(_answeredOnPhone(id));
-    } else if (action == PhoneCallAction.ignore && _rung.contains(id)) {
+    } else if (action == PhoneCallAction.ignore) {
+      // Maybe before 01 Chat knew about the call: it must not ring again.
       ignore(id);
     }
   }
@@ -304,7 +312,7 @@ class WhatsAppIncoming extends ChangeNotifier {
   }
 }
 
-/// An iPhone with 01 Chat on screen. Silent when the phone is.
+/// The iPhone simulator. Silent when the phone is.
 class _InAppRinger implements DesktopCallAlerts {
   final _player = AudioPlayer(playerId: '01chat-whatsapp-call');
   bool _ringing = false;

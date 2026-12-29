@@ -379,11 +379,18 @@ class WattisendSession {
     required String deviceId,
     required String platform,
     required String token,
+    ({String token, bool sandbox})? callToken,
   }) async => (await _authorized(
     'read',
     () => _send(
       'devices',
-      data: {'device_id': deviceId, 'platform': platform, 'token': token},
+      data: {
+        'device_id': deviceId,
+        'platform': platform,
+        'token': token,
+        'call_token': ?callToken?.token,
+        'call_sandbox': ?callToken?.sandbox,
+      },
     ),
   )).isSuccess;
 
