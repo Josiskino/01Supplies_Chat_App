@@ -17,6 +17,7 @@
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
+		01C4A7500000000000000004 /* whatsapp_call.wav in Resources */ = {isa = PBXBuildFile; fileRef = 01C4A7500000000000000003 /* whatsapp_call.wav */; };
 		01C4A7500000000000000002 /* chat_message.wav in Resources */ = {isa = PBXBuildFile; fileRef = 01C4A7500000000000000001 /* chat_message.wav */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 /* End PBXBuildFile section */
@@ -74,6 +75,7 @@
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		97C146FB1CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		01C4A7500000000000000003 /* whatsapp_call.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = whatsapp_call.wav; sourceTree = "<group>"; };
 		01C4A7500000000000000001 /* chat_message.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = chat_message.wav; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -192,6 +194,7 @@
 				97C146FA1CF9000F007C117D /* Main.storyboard */,
 				97C146FD1CF9000F007C117D /* Assets.xcassets */,
 				01C4A7500000000000000001 /* chat_message.wav */,
+				01C4A7500000000000000003 /* whatsapp_call.wav */,
 				97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */,
 				97C147021CF9000F007C117D /* Info.plist */,
 				C0A1B2C3D4E5F60718293A01 /* PrivacyInfo.xcprivacy */,
@@ -321,6 +324,7 @@
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				C0A1B2C3D4E5F60718293A02 /* PrivacyInfo.xcprivacy in Resources */,
 				01C4A7500000000000000002 /* chat_message.wav in Resources */,
+				01C4A7500000000000000004 /* whatsapp_call.wav in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

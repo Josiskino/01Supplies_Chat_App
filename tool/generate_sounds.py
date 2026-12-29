@@ -94,13 +94,40 @@ RINGTONE_FILES = (
 )
 
 
-def write(path, notes, peak):
+# A customer calls: the same phrase twice, then a breath. The application loops
+# it on an iPhone. Closed, iOS plays one file, 30 seconds at most.
+CALL_PHRASE = [(0, 659), (0.16, 831), (0.32, 988), (0.48, 1319), (0.80, 988), (0.96, 1319)]
+CALL_LENGTH = 4.0
+CALL_RATE = RATE // 2
+CALL_FILES = {
+    OUT / "incoming_call.wav": 1,
+    ROOT / "ios/Runner/whatsapp_call.wav": 7,
+}
+
+
+def render_call():
+    notes = [
+        tone(turn + start, 0.9, pitch, decay=6, body=0.3)
+        for turn in (0, 1.4)
+        for start, pitch in CALL_PHRASE
+    ]
+    # Every other sample is enough for these notes, and half the size.
+    samples = render(notes, 0.85)[:: RATE // CALL_RATE]
+    samples.extend([0] * (int(CALL_RATE * CALL_LENGTH) - len(samples)))
+    return samples
+
+
+def save(path, samples, rate=RATE):
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as file:
         file.setnchannels(1)
         file.setsampwidth(2)
-        file.setframerate(RATE)
-        file.writeframes(render(notes, peak).tobytes())
+        file.setframerate(rate)
+        file.writeframes(samples.tobytes())
+
+
+def write(path, notes, peak):
+    save(path, render(notes, peak))
 
 
 def main():
@@ -108,6 +135,9 @@ def main():
         write(OUT / f"{name}.wav", notes, peak)
     for path in RINGTONE_FILES:
         write(path, *RINGTONE)
+    call = render_call()
+    for path, times in CALL_FILES.items():
+        save(path, call * times, CALL_RATE)
 
 
 if __name__ == "__main__":

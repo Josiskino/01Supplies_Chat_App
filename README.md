@@ -200,6 +200,20 @@ même environnement.
   (`push_picture.dart`). Sur iOS seul le texte s'affiche : montrer l'image
   demanderait une Notification Service Extension. Ouvrir la conversation retire
   la notification ; une conversation en sourdine n'en reçoit pas.
+- **Appels entrants.** Un client qui appelle le numéro WhatsApp sonne sur tous les
+  appareils des agents qui peuvent répondre ; le premier qui répond le prend.
+  `WhatsAppIncoming` suit le champ `ringing` de la première page des
+  conversations, affiche le bandeau (`WhatsAppIncomingHost`) et garde l'appel
+  répondu, même sans écran. « Ignorer » ne coupe que cet appareil : le client
+  sonne toujours chez les collègues. Wattisend annonce l'appel par Firebase
+  (`whatsapp.call`) puis sa fin (`whatsapp.call.over`).
+  - Android : l'appel sonne comme un appel du téléphone, app fermée ou écran
+    verrouillé (`AndroidPhoneCalls`), et un appel manqué rejoint la notification
+    du client.
+  - iPhone : app ouverte, bandeau et sonnerie ; app fermée, une notification qui
+    sonne 28 s (`ios/Runner/whatsapp_call.wav`). L'écran d'appel du système
+    demanderait un certificat VoIP que Wattisend n'a pas.
+  - Mac et Windows : la sonnerie et l'alerte des appels d'assistance.
 
 ## Documentation
 

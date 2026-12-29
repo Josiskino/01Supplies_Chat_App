@@ -21,6 +21,7 @@ import 'core/platform/window_glass.dart';
 import 'core/services/storage_service.dart';
 import 'core/providers/auth/auth_status_provider.dart';
 import 'core/utils/app_logger.dart';
+import 'core/whatsapp/whatsapp_incoming.dart';
 import 'flavors.dart';
 
 /// `true` sur les deux cibles desktop de l'application.
@@ -151,6 +152,8 @@ Future<void> bootstrap(Flavor flavor) async {
   ChatSounds.shared.start();
 
   restoreSupportCallsHeadless(container);
+  // Same for a WhatsApp call answered on the lock screen.
+  container.read(whatsAppIncomingProvider);
   runApp(UncontrolledProviderScope(container: container, child: const MyApp()));
 }
 

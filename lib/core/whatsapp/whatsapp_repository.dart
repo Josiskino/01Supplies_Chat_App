@@ -147,6 +147,11 @@ class WhatsAppRepository extends ChangeNotifier {
   List<WhatsAppRow> get calls => _data.calls;
   bool get hasMoreCalls => _data.nextCalls != null;
 
+  /// Customers calling now, that this agent may answer. Never stored: a call
+  /// of the last session does not ring.
+  List<WhatsAppRow> get ringing => _ringing;
+  List<WhatsAppRow> _ringing = const [];
+
   /// A customer called and nobody answered.
   static bool isMissedCall(WhatsAppRow call) =>
       call['direction'] == 'inbound' &&
@@ -248,6 +253,7 @@ class WhatsAppRepository extends ChangeNotifier {
     unawaited(_store.purge(owner));
     stickers.forget();
     _data = WhatsAppSnapshot();
+    _ringing = const [];
     _loaded = false;
     _stale.clear();
     _queue.clear();
@@ -349,6 +355,9 @@ class WhatsAppRepository extends ChangeNotifier {
     }
     if (older.isEmpty || !known) _data.next = next;
     _keepCalls(page['calls']);
+    _ringing = (page['ringing'] as List? ?? const [])
+        .cast<WhatsAppRow>()
+        .toList();
     _loaded = true;
     unawaited(_store.saveInbox(owner));
     _notify();

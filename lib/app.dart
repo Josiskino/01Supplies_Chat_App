@@ -12,6 +12,7 @@ import 'config/theme/cupertino_theme.dart';
 import 'config/theme/theme.dart';
 import 'core/utils/localization_helper.dart';
 import 'core/whatsapp/whatsapp_phone.dart';
+import 'presentation/pages/whatsapp/whatsapp_incoming_host.dart';
 import 'flavors.dart';
 import 'core/providers/messaging/message_provider.dart'
     show currentUserIdProvider;
@@ -63,7 +64,11 @@ class MyApp extends ConsumerWidget {
         child: VoicePlaybackHost(
           accountId: playbackOwner,
           child: MessagingApplicationLayer(
-            child: child ?? const SizedBox.shrink(),
+            // Les appels des clients s'affichent sur toutes les pages.
+            child: WhatsAppIncomingHost(
+              router: router,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

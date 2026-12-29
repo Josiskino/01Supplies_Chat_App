@@ -46,6 +46,11 @@ import UserNotifications
       let data = flutter_callkit_incoming.Data(id: id, nameCaller: "", handle: "", type: 0)
       SwiftFlutterCallkitIncomingPlugin.sharedInstance.endCall(data)
     }
+    // Somebody answered the WhatsApp call: its notification goes away.
+    if userInfo["type"] as? String == "whatsapp.call.over", userInfo["state"] as? String == "handled",
+       let id = userInfo["callId"] as? String {
+      UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["call-" + id])
+    }
     super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)
   }
   private func configureSupportCalls(_ messenger: FlutterBinaryMessenger) {
