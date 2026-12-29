@@ -5,6 +5,9 @@ import 'package:flutter_callkit_incoming/entities/call_event.dart';
 import 'package:flutter_callkit_incoming/entities/call_kit_params.dart';
 import 'package:flutter_callkit_incoming/entities/notification_params.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
+import 'package:uuid/uuid.dart';
+
+import 'whatsapp_call.dart';
 
 enum PhoneCallAction { answer, ignore, end, mute, unmute }
 
@@ -21,6 +24,12 @@ abstract interface class PhoneCalls {
     required String phone,
   });
 
+  /// Shows a call that did not ring here: placed, or answered in 01 Chat.
+  Future<void> start({required String id, required String name});
+
+  /// Closes the calls [start] showed before 01 Chat was killed.
+  Future<void> forget();
+
   /// Stops ringing, or closes the call.
   Future<void> end(String id);
   Future<void> connected(String id);
@@ -30,6 +39,7 @@ abstract interface class PhoneCalls {
 
 /// Marks our calls among the support calls, which ring the same way.
 const _mark = 'whatsapp';
+const _started = 'started';
 
 /// Android only. On iOS a call may only ring that way from a VoIP push, which
 /// Wattisend cannot send: the notification rings instead.
@@ -88,20 +98,55 @@ class AndroidPhoneCalls implements PhoneCalls {
       // WhatsApp gives up after a minute. The end of the call stops it sooner.
       duration: const Duration(seconds: 60).inMilliseconds,
       missedCallNotification: const NotificationParams(showNotification: false),
+      callingNotification: _ongoing,
       extra: const {_mark: true},
-      android: const AndroidParams(
-        isCustomNotification: true,
-        isShowFullLockedScreen: true,
-        isShowCallID: true,
-        isFullScreen: false,
-        incomingCallNotificationChannelName: 'Appels WhatsApp',
-        textAccept: 'Répondre',
-        // The customer still rings for the colleagues.
-        textDecline: 'Ignorer',
-        ringtonePath: 'system_ringtone_default',
-      ),
+      android: _android,
     ),
   );
+
+  static const _ongoing = NotificationParams(
+    showNotification: true,
+    subtitle: 'Appel WhatsApp',
+    isShowCallback: true,
+    callbackText: 'Raccrocher',
+  );
+
+  static const _android = AndroidParams(
+    isCustomNotification: true,
+    isShowFullLockedScreen: true,
+    isShowCallID: true,
+    isFullScreen: false,
+    incomingCallNotificationChannelName: 'Appels WhatsApp',
+    textAccept: 'Répondre',
+    // The customer still rings for the colleagues.
+    textDecline: 'Ignorer',
+    ringtonePath: 'system_ringtone_default',
+  );
+
+  @override
+  Future<void> start({required String id, required String name}) =>
+      FlutterCallkitIncoming.startCall(
+        CallKitParams(
+          id: id,
+          nameCaller: name,
+          appName: '01 Chat',
+          handle: 'WhatsApp',
+          type: 0,
+          missedCallNotification: const NotificationParams(
+            showNotification: false,
+          ),
+          callingNotification: _ongoing,
+          extra: const {_mark: _started},
+          android: _android,
+        ),
+      );
+
+  @override
+  Future<void> forget() async {
+    for (final call in await FlutterCallkitIncoming.activeCalls()) {
+      if (call.extra?[_mark] == _started) await end(call.id);
+    }
+  }
 
   @override
   Future<void> end(String id) => FlutterCallkitIncoming.endCall(id);
@@ -114,6 +159,67 @@ class AndroidPhoneCalls implements PhoneCalls {
   @override
   Future<bool> speaker(String id, bool on) =>
       FlutterCallkitIncoming.setAudioRoute(id, speaker: on);
+}
+
+/// A WhatsApp call the phone carries: it stays alive behind another
+/// application, and is hung up from the status bar.
+class CarriedCall {
+  /// [id] is the call that rang on the phone. Without it the phone learns about
+  /// the call now, under a new identifier: it refuses one that already ended.
+  CarriedCall(this._phone, this._call, {required String name, String? id})
+    : id = id ?? const Uuid().v4() {
+    _actions = _phone.actions.listen(_acted);
+    _call
+      ..systemSpeaker = ((on) => _phone.speaker(this.id, on))
+      ..addListener(_progressed);
+    if (id == null) unawaited(_quietly(_phone.start(id: this.id, name: name)));
+  }
+
+  final PhoneCalls _phone;
+  final WhatsAppCall _call;
+  final String id;
+  late final StreamSubscription<(String, PhoneCallAction)> _actions;
+  bool _announced = false;
+  bool _muted = false;
+
+  void _acted((String, PhoneCallAction) event) {
+    if (event.$1 != id) return;
+    switch (event.$2) {
+      // The phone declines a call it does not know as answered yet.
+      case PhoneCallAction.end || PhoneCallAction.ignore:
+        _call.hangUp();
+      case PhoneCallAction.mute || PhoneCallAction.unmute:
+        _muted = event.$2 == PhoneCallAction.mute;
+        if (_call.muted != _muted) _call.toggleMuted();
+      case PhoneCallAction.answer:
+        break;
+    }
+  }
+
+  void _progressed() {
+    if (_call.isOver) {
+      _call.removeListener(_progressed);
+      unawaited(_actions.cancel());
+      unawaited(_quietly(_phone.end(id)));
+      return;
+    }
+    if (_call.phase == WhatsAppCallPhase.active && !_announced) {
+      _announced = true;
+      unawaited(_quietly(_phone.connected(id)));
+    }
+    if (_call.muted != _muted) {
+      _muted = _call.muted;
+      unawaited(_quietly(_phone.mute(id, _muted)));
+    }
+  }
+
+  static Future<void> _quietly(Future<void> work) async {
+    try {
+      await work;
+    } catch (_) {
+      // The call goes on in 01 Chat.
+    }
+  }
 }
 
 /// Rings, or stops ringing, for an announcement received while 01 Chat is

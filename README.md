@@ -210,6 +210,9 @@ même environnement.
   - Android : l'appel sonne comme un appel du téléphone, app fermée ou écran
     verrouillé (`AndroidPhoneCalls`), et un appel manqué rejoint la notification
     du client.
+    Tout appel en cours, reçu ou passé, est aussi un appel du téléphone
+    (`CarriedCall`) : il continue derrière une autre application et se raccroche
+    depuis la barre de statut.
   - iPhone : app ouverte, bandeau et sonnerie ; app fermée, une notification qui
     sonne 28 s (`ios/Runner/whatsapp_call.wav`). L'écran d'appel du système
     demanderait un certificat VoIP que Wattisend n'a pas.

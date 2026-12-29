@@ -8,6 +8,8 @@ import '../../../core/calls/agent_calls.dart';
 import '../../../core/platform/app_platform.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../core/whatsapp/whatsapp_call.dart';
+import '../../../core/whatsapp/whatsapp_incoming.dart';
+import '../../../core/whatsapp/whatsapp_phone_calls.dart';
 import '../../../core/whatsapp/whatsapp_repository.dart';
 import '../../desktop/widgets/presence_avatar.dart';
 import '../call/call_screen.dart' show RoundCallButton;
@@ -37,13 +39,14 @@ Future<void> startWhatsAppCall(
   );
   if (call != true || !context.mounted) return;
   if (!await prepareCallMicrophone(context, ref) || !context.mounted) return;
+  final placed = WhatsAppCall(repository, thread);
+  if (ref.read(whatsAppPhoneCallsProvider) case final phone?) {
+    CarriedCall(phone, placed, name: customer);
+  }
   await Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => WhatsAppCallScreen(
-        call: WhatsAppCall(repository, thread),
-        customer: customer,
-      ),
+      builder: (_) => WhatsAppCallScreen(call: placed, customer: customer),
     ),
   );
   // The call takes its place in the conversation and in the Calls tab.

@@ -100,6 +100,11 @@ class FakeRepository extends ChangeNotifier implements WhatsAppRepository {
   @override
   Future<void> refresh() async {}
   @override
+  Future<void> sync(String id) async {}
+  @override
+  WhatsAppThreadSnapshot? thread(String id) =>
+      WhatsAppThreadSnapshot(info: {'mine': true});
+  @override
   Future<ApiResult<ConnectJson>> request(
     String path, {
     ConnectJson? data,
@@ -121,6 +126,7 @@ class FakeRepository extends ChangeNotifier implements WhatsAppRepository {
       statusCode: 200,
       data: {
         'id': 'call',
+        'can_call': true,
         'state': state,
         'remote_sdp': state == 'ringing' ? 'v=0 offer' : null,
       },
@@ -146,6 +152,15 @@ class FakePhone implements PhoneCalls {
     required String name,
     required String phone,
   }) async => log.add('ring $id $name $phone');
+  String? started;
+  @override
+  Future<void> start({required String id, required String name}) async {
+    started = id;
+    log.add('start $name');
+  }
+
+  @override
+  Future<void> forget() async => log.add('forget');
   @override
   Future<void> end(String id) async => log.add('end $id');
   @override
@@ -258,6 +273,7 @@ void main() {
       repository.ring([call('b', name: null, minute: 1), call('a')]);
       repository.ring([call('b', name: null, minute: 1), call('a')]);
       await settle();
+      expect(phone.log.removeAt(0), 'forget');
       expect(phone.log, [
         'ring a Afi Mensah 22890000000',
         'ring b +22890000000 22890000000',
@@ -293,7 +309,7 @@ void main() {
       repository.ring([call('a')]);
       expect(incoming.calls, hasLength(1));
       await settle();
-      expect(phone.log, hasLength(1));
+      expect(phone.log, ['forget', 'ring a Afi Mensah 22890000000']);
     });
 
     test('without news, a call stops ringing', () async {
@@ -348,6 +364,48 @@ void main() {
     await until(() => repository.operations.last == 'call_end');
   });
 
+  test('answered in 01 Chat, hung up from the status bar', () async {
+    final rtc = FakeWebRtc();
+    final phone = FakePhone();
+    final repository = FakeRepository();
+    final incoming = WhatsAppIncoming(phone: phone)..attach(repository);
+    addTearDown(incoming.dispose);
+    repository.ring([call('call')]);
+    await settle();
+    phone.log.clear();
+    incoming.answer('call', name: 'Afi Mensah');
+    // The phone refuses an identifier whose ringing ended.
+    expect(phone.log, ['end call', 'start Afi Mensah']);
+    final id = phone.started!;
+    expect(id, isNot('call'));
+    await until(() => repository.operations.contains('call_answer'));
+    rtc.connect();
+    await until(() => phone.log.contains('connected $id'));
+    phone.events.add((id, PhoneCallAction.end));
+    await until(() => repository.operations.last == 'call_end');
+    expect(incoming.current, isNull);
+    expect(phone.log.last, 'end $id');
+  });
+
+  test('a placed call is muted, then declined from the phone', () async {
+    final phone = FakePhone();
+    final placed = WhatsAppCall(FakeRepository(), 'a');
+    addTearDown(placed.dispose);
+    CarriedCall(phone, placed, name: 'Afi Mensah');
+    final id = phone.started!;
+    placed.toggleMuted();
+    phone.events.add((id, PhoneCallAction.unmute));
+    phone.events.add(('support', PhoneCallAction.end));
+    await settle();
+    expect(placed.muted, isFalse);
+    expect(placed.isOver, isFalse);
+    phone.events.add((id, PhoneCallAction.ignore));
+    await settle();
+    expect(placed.isOver, isTrue);
+    expect(phone.log, ['start Afi Mensah', 'mute $id true', 'end $id']);
+    expect(phone.events.hasListener, isFalse);
+  });
+
   test('a support call answered on the phone is left alone', () async {
     final phone = FakePhone();
     final incoming = WhatsAppIncoming(phone: phone)..attach(FakeRepository());
@@ -378,6 +436,45 @@ void main() {
     phone.taken = (id: 'call', name: '');
     await receive({...ringing, 'type': 'whatsapp.call.over'});
     expect(phone.log, hasLength(2));
+  });
+
+  testWidgets('the phone knows about the call the agent places', (
+    tester,
+  ) async {
+    final phone = FakePhone();
+    final repository = FakeRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          whatsAppPhoneCallsProvider.overrideWithValue(phone),
+          agentCallActionsProvider.overrideWithValue(Microphone()),
+        ],
+        child: MaterialApp(
+          locale: const Locale('fr'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Consumer(
+            builder: (context, ref, _) => TextButton(
+              onPressed: () =>
+                  startWhatsAppCall(context, ref, repository, 'a', 'Afi'),
+              child: const Text('Téléphone'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Téléphone'));
+    await tester.pumpAndSettle();
+    expect(phone.log, isEmpty);
+    await tester.tap(find.text('Appeler'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(phone.log.first, 'start Afi');
+    phone.events.add((phone.started!, PhoneCallAction.end));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(WhatsAppCallScreen), findsNothing);
+    expect(phone.log.last, 'end ${phone.started}');
   });
 
   testWidgets('the banner answers, and the call opens', (tester) async {

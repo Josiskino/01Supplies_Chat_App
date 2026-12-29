@@ -103,11 +103,6 @@ class WhatsAppIncoming extends ChangeNotifier {
   String get customer => _customer;
   String _customer = '';
 
-  /// The phone itself carries the current call.
-  bool _carried = false;
-  bool _announced = false;
-  bool _muted = false;
-
   /// Answered from the phone before the account was read.
   ({String id, String name})? _waiting;
 
@@ -132,6 +127,7 @@ class WhatsAppIncoming extends ChangeNotifier {
   /// The phone started 01 Chat because the agent answered.
   Future<void> _resume() async {
     try {
+      if (WhatsAppCall.ongoing == null) await _phone?.forget();
       final call = await _phone?.answered();
       if (call == null || _disposed || _current != null) return;
       if (_silenced.contains(call.id)) return;
@@ -218,18 +214,10 @@ class WhatsAppIncoming extends ChangeNotifier {
 
   void _acted((String, PhoneCallAction) event) {
     final (id, action) = event;
-    final mine = _carried && _current?.id == id;
-    switch (action) {
-      case PhoneCallAction.answer:
-        unawaited(_answeredOnPhone(id));
-      case PhoneCallAction.ignore:
-        if (!mine && _rung.contains(id)) ignore(id);
-      case PhoneCallAction.end:
-        if (mine) _current?.hangUp();
-      case PhoneCallAction.mute || PhoneCallAction.unmute:
-        if (!mine) return;
-        _muted = action == PhoneCallAction.mute;
-        if (_current!.muted != _muted) _current!.toggleMuted();
+    if (action == PhoneCallAction.answer) {
+      unawaited(_answeredOnPhone(id));
+    } else if (action == PhoneCallAction.ignore && _rung.contains(id)) {
+      ignore(id);
     }
   }
 
@@ -263,14 +251,13 @@ class WhatsAppIncoming extends ChangeNotifier {
     _silenced.add(id);
     _current = call;
     _customer = name.isEmpty ? 'Client WhatsApp' : name;
-    _carried = fromPhone && _phone != null;
-    _announced = false;
-    _muted = false;
-    if (_carried) call.systemSpeaker = (on) => _phone!.speaker(id, on);
-    call.addListener(() => _progressed(call));
     // The phone still rings for a call answered in 01 Chat.
     if (!fromPhone) _rung.remove(id);
     if (!fromPhone) unawaited(_quietly(_phone?.end(id)));
+    if (_phone case final phone?) {
+      CarriedCall(phone, call, name: _customer, id: fromPhone ? id : null);
+    }
+    call.addListener(() => _progressed(call));
     _changed();
     notifyListeners();
     unawaited(_start(repository, call));
@@ -294,21 +281,8 @@ class WhatsAppIncoming extends ChangeNotifier {
   }
 
   void _progressed(WhatsAppCall call) {
-    if (_disposed) return;
-    if (_carried && identical(call, _current)) {
-      if (call.phase == WhatsAppCallPhase.active && !_announced) {
-        _announced = true;
-        unawaited(_quietly(_phone?.connected(call.id)));
-      }
-      if (call.muted != _muted) {
-        _muted = call.muted;
-        unawaited(_quietly(_phone?.mute(call.id, _muted)));
-      }
-    }
-    if (!call.isOver) return;
+    if (_disposed || !call.isOver) return;
     if (identical(call, _current)) {
-      if (_carried) unawaited(_quietly(_phone?.end(call.id)));
-      _carried = false;
       _current = null;
       notifyListeners();
     }
