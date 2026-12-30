@@ -147,6 +147,11 @@ class WhatsAppRepository extends ChangeNotifier {
   List<WhatsAppRow> get calls => _data.calls;
   bool get hasMoreCalls => _data.nextCalls != null;
 
+  /// Customers calling now, that this agent may answer. Never stored: a call
+  /// of the last session does not ring.
+  List<WhatsAppRow> get ringing => _ringing;
+  List<WhatsAppRow> _ringing = const [];
+
   /// Customers the assistant left to the team and nobody took, the longest
   /// wait first. They may be older than the pages already read.
   List<WhatsAppRow> get waiting {
@@ -262,6 +267,8 @@ class WhatsAppRepository extends ChangeNotifier {
     unawaited(_store.purge(owner));
     stickers.forget();
     _data = WhatsAppSnapshot();
+    _ringing = const [];
+    _waiting = const [];
     _loaded = false;
     _stale.clear();
     _queue.clear();
@@ -363,6 +370,9 @@ class WhatsAppRepository extends ChangeNotifier {
     }
     if (older.isEmpty || !known) _data.next = next;
     _keepCalls(page['calls']);
+    _ringing = (page['ringing'] as List? ?? const [])
+        .cast<WhatsAppRow>()
+        .toList();
     // Absent from the answers of an earlier Wattisend.
     _waiting = (page['waiting'] as List? ?? const [])
         .cast<WhatsAppRow>()

@@ -317,6 +317,8 @@ class WattisendSession {
     'call_permission': 'send',
     'call_start': 'send',
     'call_end': 'send',
+    'call_answer': 'send',
+    'call_accept': 'send',
   };
 
   bool allows(String operation, {bool attachment = false}) =>

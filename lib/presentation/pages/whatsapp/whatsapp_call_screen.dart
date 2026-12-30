@@ -8,6 +8,8 @@ import '../../../core/calls/agent_calls.dart';
 import '../../../core/platform/app_platform.dart';
 import '../../../core/utils/localization_helper.dart';
 import '../../../core/whatsapp/whatsapp_call.dart';
+import '../../../core/whatsapp/whatsapp_incoming.dart';
+import '../../../core/whatsapp/whatsapp_phone_calls.dart';
 import '../../../core/whatsapp/whatsapp_repository.dart';
 import '../../desktop/widgets/presence_avatar.dart';
 import '../call/call_screen.dart' show RoundCallButton;
@@ -37,13 +39,14 @@ Future<void> startWhatsAppCall(
   );
   if (call != true || !context.mounted) return;
   if (!await prepareCallMicrophone(context, ref) || !context.mounted) return;
+  final placed = WhatsAppCall(repository, thread);
+  if (ref.read(whatsAppPhoneCallsProvider) case final phone?) {
+    CarriedCall(phone, placed, name: customer);
+  }
   await Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => WhatsAppCallScreen(
-        call: WhatsAppCall(repository, thread),
-        customer: customer,
-      ),
+      builder: (_) => WhatsAppCallScreen(call: placed, customer: customer),
     ),
   );
   // The call takes its place in the conversation and in the Calls tab.
@@ -181,10 +184,15 @@ class WhatsAppCallScreen extends StatefulWidget {
     super.key,
     required this.call,
     required this.customer,
+    this.owned = true,
   });
 
   final WhatsAppCall call;
   final String customer;
+
+  /// The screen starts the call and ends it with itself. An answered call
+  /// lives without a screen: it may start on the lock screen.
+  final bool owned;
 
   @override
   State<WhatsAppCallScreen> createState() => _WhatsAppCallScreenState();
@@ -199,7 +207,11 @@ class _WhatsAppCallScreenState extends State<WhatsAppCallScreen> {
   void initState() {
     super.initState();
     widget.call.addListener(_changed);
-    unawaited(widget.call.start());
+    if (widget.owned) {
+      unawaited(widget.call.start());
+    } else if (widget.call.isOver) {
+      scheduleMicrotask(_changed);
+    }
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -208,9 +220,8 @@ class _WhatsAppCallScreenState extends State<WhatsAppCallScreen> {
   @override
   void dispose() {
     _clock?.cancel();
-    widget.call
-      ..removeListener(_changed)
-      ..dispose();
+    widget.call.removeListener(_changed);
+    if (widget.owned) widget.call.dispose();
     super.dispose();
   }
 
@@ -236,7 +247,8 @@ class _WhatsAppCallScreenState extends State<WhatsAppCallScreen> {
     final clock =
         '${elapsed.inMinutes.toString().padLeft(2, '0')}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}';
     final status = switch (call.phase) {
-      WhatsAppCallPhase.preparing => l.callPlacing,
+      WhatsAppCallPhase.preparing =>
+        call.incoming ? l.callConnecting : l.callPlacing,
       WhatsAppCallPhase.ringing => l.callStatusRinging,
       WhatsAppCallPhase.connecting => l.callConnecting,
       WhatsAppCallPhase.active => clock,
