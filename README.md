@@ -215,14 +215,17 @@ même environnement.
   sonne toujours chez les collègues. Wattisend annonce l'appel par Firebase
   (`whatsapp.call`) puis sa fin (`whatsapp.call.over`).
   - Android : l'appel sonne comme un appel du téléphone, app fermée ou écran
-    verrouillé (`AndroidPhoneCalls`), et un appel manqué rejoint la notification
+    verrouillé (`SystemPhoneCalls`), et un appel manqué rejoint la notification
     du client.
     Tout appel en cours, reçu ou passé, est aussi un appel du téléphone
     (`CarriedCall`) : il continue derrière une autre application et se raccroche
     depuis la barre de statut.
-  - iPhone : app ouverte, bandeau et sonnerie ; app fermée, une notification qui
-    sonne 28 s (`ios/Runner/whatsapp_call.wav`). L'écran d'appel du système
-    demanderait un certificat VoIP que Wattisend n'a pas.
+  - iPhone : l'écran d'appel du système aussi, app fermée ou téléphone
+    verrouillé. Wattisend envoie un push VoIP directement à Apple ;
+    `AppDelegate.swift` fait sonner, Dart répond. `WhatsAppPhone` lui donne le
+    jeton VoIP avec celui de Firebase. Si Apple refuse, une notification sonne
+    28 s (`ios/Runner/whatsapp_call.wav`). Le simulateur n'a pas d'écran
+    d'appel : bandeau et sonnerie de l'app.
   - Mac et Windows : la sonnerie et l'alerte des appels d'assistance.
 
 ## Documentation

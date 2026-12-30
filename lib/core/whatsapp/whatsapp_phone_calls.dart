@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter_callkit_incoming/entities/android_params.dart';
 import 'package:flutter_callkit_incoming/entities/call_event.dart';
 import 'package:flutter_callkit_incoming/entities/call_kit_params.dart';
+import 'package:flutter_callkit_incoming/entities/ios_params.dart';
 import 'package:flutter_callkit_incoming/entities/notification_params.dart';
 import 'package:flutter_callkit_incoming/flutter_callkit_incoming.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
 import 'whatsapp_call.dart';
@@ -41,10 +44,13 @@ abstract interface class PhoneCalls {
 const _mark = 'whatsapp';
 const _started = 'started';
 
-/// Android only. On iOS a call may only ring that way from a VoIP push, which
-/// Wattisend cannot send: the notification rings instead.
-class AndroidPhoneCalls implements PhoneCalls {
-  const AndroidPhoneCalls();
+const _native = MethodChannel('01calls/native');
+
+/// The calls of Android and of an iPhone. While 01 Chat is closed, Android
+/// rings from the Firebase announcement and an iPhone from the VoIP push of
+/// Wattisend (AppDelegate.swift).
+class SystemPhoneCalls implements PhoneCalls {
+  const SystemPhoneCalls();
 
   @override
   Stream<(String, PhoneCallAction)> get actions => FlutterCallkitIncoming
@@ -71,7 +77,8 @@ class AndroidPhoneCalls implements PhoneCalls {
         },
       )
       .where((action) => action != null)
-      .cast();
+      // An iPhone writes some of them in capitals.
+      .map((action) => (action!.$1.toLowerCase(), action.$2));
 
   @override
   Future<({String id, String name})?> answered() async {
@@ -101,6 +108,7 @@ class AndroidPhoneCalls implements PhoneCalls {
       callingNotification: _ongoing,
       extra: const {_mark: true},
       android: _android,
+      ios: _ios,
     ),
   );
 
@@ -123,6 +131,16 @@ class AndroidPhoneCalls implements PhoneCalls {
     ringtonePath: 'system_ringtone_default',
   );
 
+  static const _ios = IOSParams(
+    supportsVideo: false,
+    supportsDTMF: false,
+    supportsHolding: false,
+    supportsGrouping: false,
+    supportsUngrouping: false,
+    // The customers stay out of the call history of the phone.
+    includesCallsInRecents: false,
+  );
+
   @override
   Future<void> start({required String id, required String name}) =>
       FlutterCallkitIncoming.startCall(
@@ -138,6 +156,7 @@ class AndroidPhoneCalls implements PhoneCalls {
           callingNotification: _ongoing,
           extra: const {_mark: _started},
           android: _android,
+          ios: _ios,
         ),
       );
 
@@ -149,7 +168,14 @@ class AndroidPhoneCalls implements PhoneCalls {
   }
 
   @override
-  Future<void> end(String id) => FlutterCallkitIncoming.endCall(id);
+  Future<void> end(String id) async {
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      // The push may still be on its way: it must not ring again.
+      await _native.invokeMethod<void>('callEnded', id);
+    }
+    await FlutterCallkitIncoming.endCall(id);
+  }
+
   @override
   Future<void> connected(String id) =>
       FlutterCallkitIncoming.setCallConnected(id);
@@ -159,6 +185,25 @@ class AndroidPhoneCalls implements PhoneCalls {
   @override
   Future<bool> speaker(String id, bool on) =>
       FlutterCallkitIncoming.setAudioRoute(id, speaker: on);
+}
+
+typedef AppleCallToken = ({String token, bool sandbox});
+
+/// The address of an iPhone for the pushes that open its call screen.
+class AppleCallTokens {
+  const AppleCallTokens();
+
+  Stream<void> get changes => FlutterCallkitIncoming.onEvent.where(
+    (event) => event is CallEventActionDidUpdateDevicePushTokenVoip,
+  );
+
+  Future<AppleCallToken?> read() async {
+    await _native.invokeMethod<void>('enableVoip');
+    final token = await FlutterCallkitIncoming.getDevicePushTokenVoIP();
+    if (token is! String || token.isEmpty) return null;
+    final sandbox = await _native.invokeMethod<bool>('isSandbox');
+    return (token: token, sandbox: sandbox ?? false);
+  }
 }
 
 /// A WhatsApp call the phone carries: it stays alive behind another
@@ -227,7 +272,7 @@ class CarriedCall {
 Future<bool> ringForAnnouncedCall(
   Map<String, dynamic> data, {
   required String? account,
-  PhoneCalls phone = const AndroidPhoneCalls(),
+  PhoneCalls phone = const SystemPhoneCalls(),
 }) async {
   final type = data['type'];
   final id = data['callId'];

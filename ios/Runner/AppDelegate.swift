@@ -46,10 +46,12 @@ import UserNotifications
       let data = flutter_callkit_incoming.Data(id: id, nameCaller: "", handle: "", type: 0)
       SwiftFlutterCallkitIncomingPlugin.sharedInstance.endCall(data)
     }
-    // Somebody answered the WhatsApp call: its notification goes away.
-    if userInfo["type"] as? String == "whatsapp.call.over", userInfo["state"] as? String == "handled",
-       let id = userInfo["callId"] as? String {
-      UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["call-" + id])
+    if userInfo["type"] as? String == "whatsapp.call.over", let id = userInfo["callId"] as? String {
+      // Somebody answered the WhatsApp call: its notification goes away.
+      if userInfo["state"] as? String == "handled" {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["call-" + id])
+      }
+      endWhatsAppRinging(id)
     }
     super.application(application, didReceiveRemoteNotification: userInfo, fetchCompletionHandler: completionHandler)
   }
@@ -58,6 +60,9 @@ import UserNotifications
     supportChannel?.setMethodCallHandler { [weak self] call, result in
       switch call.method {
       case "enableVoip": self?.enableSupportVoip(); result(nil)
+      case "callEnded":
+        if let id = call.arguments as? String { self?.markSupportTerminal(id) }
+        result(nil)
       case "getAlertToken": result(self?.supportAlertToken)
       case "showSupportMissed":
         let count = (call.arguments as? [String:Any])?["count"] as? Int ?? 0
@@ -108,6 +113,10 @@ import UserNotifications
   func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload, for type: PKPushType, completion: @escaping () -> Void) {
     guard type == .voIP, let id = payload.dictionaryPayload["callId"] as? String, UUID(uuidString: id) != nil else { completion(); return }
     let values = payload.dictionaryPayload
+    if values["type"] as? String == "whatsapp.call" {
+      reportWhatsAppCall(id.lowercased(), values, completion)
+      return
+    }
     let data = flutter_callkit_incoming.Data(id: id, nameCaller: values["callerName"] as? String ?? "01 Supplies", handle: "Appel assistance", type: 0)
     data.appName = "01 Supplies"
     data.supportsVideo = false
@@ -127,6 +136,43 @@ import UserNotifications
       else { self.validateSupportInvitation(id, data:data) }
     }
   }
+  /// A customer calls on WhatsApp. Dart answers the call: only the ringing is
+  /// native, since 01 Chat may be closed. The marks are those of
+  /// whatsapp_phone_calls.dart.
+  private func reportWhatsAppCall(_ id: String, _ values: [AnyHashable: Any], _ completion: @escaping () -> Void) {
+    let phone = values["phone"] as? String ?? ""
+    let data = flutter_callkit_incoming.Data(
+      id: id, nameCaller: values["title"] as? String ?? "Client WhatsApp",
+      handle: phone.isEmpty ? "Appel WhatsApp" : "WhatsApp · +" + phone, type: 0)
+    data.appName = "01 Chat"
+    data.extra = ["whatsapp": true]
+    data.supportsVideo = false
+    data.supportsDTMF = false
+    data.supportsHolding = false
+    data.supportsGrouping = false
+    data.supportsUngrouping = false
+    data.includesCallsInRecents = false
+    data.isShowMissedCallNotification = false
+    data.duration = 60000
+    let account = UserDefaults.standard.string(forKey: "flutter.chat_push_account")
+    let valid = account != nil && values["recipientId"] as? String == account && !supportTerminalIds.contains(id)
+    // PushKit requires a report for every push, even a late one.
+    SwiftFlutterCallkitIncomingPlugin.sharedInstance.showCallkitIncoming(data, fromPushKit: true) {
+      if !valid { SwiftFlutterCallkitIncomingPlugin.sharedInstance.endCall(data) }
+      completion()
+    }
+  }
+  /// Over, or answered by a colleague. The call answered here goes on.
+  private func endWhatsAppRinging(_ id: String) {
+    let plugin = SwiftFlutterCallkitIncomingPlugin.sharedInstance
+    let answered = plugin?.activeCalls().contains {
+      ($0["id"] as? String)?.lowercased() == id && $0["isAccepted"] as? Bool == true
+    } ?? false
+    if answered { return }
+    markSupportTerminal(id)
+    plugin?.endCall(flutter_callkit_incoming.Data(id: id, nameCaller: "", handle: "", type: 0))
+  }
+  private func isWhatsApp(_ call: Call) -> Bool { call.data.extra["whatsapp"] != nil }
   private func markSupportTerminal(_ id: String) {
     supportAcceptedIds.remove(id)
     supportTerminalIds.insert(id)
@@ -229,13 +275,14 @@ import UserNotifications
     }.resume()
   }
   func onAccept(_ call: Call, _ action: CXAnswerCallAction) {
+    if isWhatsApp(call) { action.fulfill(); return }
     supportAcceptedIds.insert(call.uuid.uuidString.lowercased())
     supportCommand("accept", id: call.uuid.uuidString.lowercased()) { accepted in
       if accepted { action.fulfill() } else { self.markSupportTerminal(call.uuid.uuidString.lowercased()); action.fail(); SwiftFlutterCallkitIncomingPlugin.sharedInstance.endCall(call.data) }
     }
   }
-  func onDecline(_ call: Call, _ action: CXEndCallAction) { markSupportTerminal(call.uuid.uuidString.lowercased()); supportCommand("reject", id: call.uuid.uuidString.lowercased()) { _ in }; action.fulfill() }
-  func onEnd(_ call: Call, _ action: CXEndCallAction) { markSupportTerminal(call.uuid.uuidString.lowercased()); supportCommand("end", id: call.uuid.uuidString.lowercased()) { _ in }; action.fulfill() }
+  func onDecline(_ call: Call, _ action: CXEndCallAction) { markSupportTerminal(call.uuid.uuidString.lowercased()); if !isWhatsApp(call) { supportCommand("reject", id: call.uuid.uuidString.lowercased()) { _ in } }; action.fulfill() }
+  func onEnd(_ call: Call, _ action: CXEndCallAction) { markSupportTerminal(call.uuid.uuidString.lowercased()); if !isWhatsApp(call) { supportCommand("end", id: call.uuid.uuidString.lowercased()) { _ in } }; action.fulfill() }
   func onTimeOut(_ call: Call) { markSupportTerminal(call.uuid.uuidString.lowercased()) }
   func providerDidReset() {
     RTCAudioSession.sharedInstance().isAudioEnabled = false

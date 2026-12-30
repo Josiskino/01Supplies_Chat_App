@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -292,6 +293,19 @@ void main() {
       expect(repository.requests, isEmpty);
     });
 
+    test('ignored on the phone before 01 Chat knew about it', () async {
+      final phone = FakePhone();
+      final repository = FakeRepository();
+      final incoming = WhatsAppIncoming(phone: phone)..attach(repository);
+      addTearDown(incoming.dispose);
+      phone.events.add(('a', PhoneCallAction.ignore));
+      await settle();
+      repository.ring([call('a')]);
+      await settle();
+      expect(incoming.calls, isEmpty);
+      expect(phone.log, ['forget']);
+    });
+
     test('no right, or a call in progress: nothing rings', () async {
       final phone = FakePhone();
       final repository = FakeRepository()..allowed = false;
@@ -413,6 +427,28 @@ void main() {
     phone.events.add(('support', PhoneCallAction.answer));
     await settle();
     expect(incoming.current, isNull);
+  });
+
+  test('an iPhone never rings again for a call that ended', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final log = <String>[];
+    for (final name in ['01calls/native', 'flutter_callkit_incoming']) {
+      final channel = MethodChannel(name);
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        log.add(call.method);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+    await const SystemPhoneCalls().end('call');
+    expect(log, ['callEnded', 'endCall']);
+    log.clear();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await const SystemPhoneCalls().end('call');
+    expect(log, ['endCall']);
   });
 
   test('the announcements ring for the right account only', () async {
