@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:supplies_chat_app/core/providers/messaging/support_provider.dart
 import 'package:supplies_chat_app/core/providers/request/api_provider.dart';
 import 'package:supplies_chat_app/core/services/wattisend_session.dart';
 import 'package:supplies_chat_app/core/utils/api_types.dart';
+import 'package:supplies_chat_app/core/whatsapp/whatsapp_repository.dart';
 import 'package:supplies_chat_app/core/whatsapp/whatsapp_store.dart';
 import 'package:supplies_chat_app/domain/entity/auth/user_entity.dart';
 import 'package:supplies_chat_app/domain/entity/auth/user_role.dart';
@@ -17,6 +20,7 @@ import 'package:supplies_chat_app/flavors.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/conversations_screen.dart';
 import 'package:supplies_chat_app/presentation/pages/conversations/widgets/conversation_row.dart';
 import 'package:supplies_chat_app/presentation/shared/models/inbox_source.dart';
+import 'package:supplies_chat_app/presentation/widgets/inbox/waiting_customers.dart';
 import 'package:supplies_chat_app/presentation/widgets/search/custom_search_bar.dart';
 
 import 'inbox_test.dart';
@@ -39,6 +43,9 @@ ConversationListEntry entry(
 class _Pages extends FakeClient {
   bool offline = false;
   int pages = 0;
+
+  /// Left to the team by the assistant, further than the pages read.
+  List<Map<String, dynamic>> waiting = [];
 
   static Map<String, dynamic> _row(String id, DateTime at, [int unread = 0]) =>
       {
@@ -72,6 +79,7 @@ class _Pages extends FakeClient {
             ? [_row('wa-old', _at(6))]
             : [_row('wa-new', _at(10), 2), _row('wa-mid', _at(8))],
         'next_cursor': older ? null : 'next',
+        if (!older) 'waiting': waiting,
       },
       statusCode: 200,
     );
@@ -206,6 +214,59 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a customer nobody answers stays in sight until somebody does', (
+    tester,
+  ) async {
+    Map<String, dynamic> left(String id, DateTime at, String kind) => {
+      ..._Pages._row(id, at),
+      'state': kind == 'waiting' ? 'waiting_human' : 'human',
+      'holder': {'kind': kind, 'name': null},
+    };
+    final client = _Pages()
+      ..waiting = [
+        left('wa-recent', _at(4), 'waiting'),
+        left('wa-forgotten', _at(1), 'waiting'),
+      ];
+    final container = await _open(tester, client, _chat);
+    List<String> cards() => [
+      for (final card
+          in tester
+              .widget<WaitingCustomers>(find.byType(WaitingCustomers))
+              .customers)
+        card.name,
+    ];
+    // The longest wait first, though the list did not reach them.
+    expect(cards(), ['wa-forgotten', 'wa-recent']);
+    expect(find.text('2 clients attendent l’équipe'), findsOneWidget);
+
+    // Neither a filter, nor a search, nor the scroll hides them.
+    await tester.tap(find.text('Non lues'));
+    await tester.enterText(find.byType(TextField), 'old');
+    await tester.pumpAndSettle();
+    expect(cards(), hasLength(2));
+    await tester.enterText(find.byType(TextField), '');
+    await tester.tap(find.text('Toutes'));
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byType(ConversationRow).first,
+      const Offset(0, -400),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Répondre').hitTestable(), findsWidgets);
+
+    // Somebody took the first one.
+    client.waiting = [left('wa-recent', _at(4), 'waiting')];
+    unawaited(container.read(whatsAppRepositoryProvider)!.refresh());
+    await tester.pumpAndSettle();
+    expect(cards(), ['wa-recent']);
+    expect(find.text('Un client attend l’équipe'), findsOneWidget);
+    client.waiting = [];
+    unawaited(container.read(whatsAppRepositoryProvider)!.refresh());
+    await tester.pumpAndSettle();
+    expect(find.byType(WaitingCustomers), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the search covers every source', (tester) async {
     await _open(tester, _Pages(), _chat);
     // The field keeps its distance from the title bar.
@@ -248,7 +309,15 @@ void main() {
   testWidgets('large text keeps every row within the screen', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    await _open(tester, _Pages(), _chat);
+    final client = _Pages()
+      ..waiting = [
+        {
+          ..._Pages._row('Une cliente au nom vraiment long', _at(4)),
+          'state': 'waiting_human',
+        },
+      ];
+    await _open(tester, client, _chat);
+    expect(find.byType(WaitingCustomers), findsOneWidget);
     expect(find.text('Wattisend · '), findsWidgets);
     expect(tester.takeException(), isNull);
   });

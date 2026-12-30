@@ -32,22 +32,36 @@ final whatsAppEntriesProvider =
       if (repository == null || ref.watch(whatsAppRefusedProvider)) {
         return const [];
       }
-      return [
-        for (final row in repository.conversations)
-          ConversationListEntry(
-            conversationId:
-                '${ConversationListEntry.whatsAppPrefix}${row['id']}',
-            title: whatsAppName(row['name']?.toString() ?? 'WhatsApp'),
-            preview: switch (row['preview']?.toString().trim() ?? '') {
-              '' => WhatsAppHolder.of(row).label,
-              final preview => ChatFormatting.plain(preview),
-            },
-            date:
-                whatsAppDate(row['last_at']) ??
-                DateTime.fromMillisecondsSinceEpoch(0),
-            unreadCount: repository.unread(row),
-            assigneeId: row['mine'] == true ? repository.owner : null,
-            phone: row['phone']?.toString(),
-          ),
-      ];
+      return repository.conversations
+          .map((r) => _entry(repository, r))
+          .toList();
     });
+
+/// The customers the assistant left to the team, the longest wait first: they
+/// stay in sight whatever the list shows, until somebody takes them.
+final whatsAppWaitingProvider =
+    Provider.autoDispose<List<ConversationListEntry>>((ref) {
+      ref.watch(whatsAppChangesProvider);
+      final repository = ref.watch(whatsAppRepositoryProvider);
+      if (repository == null || ref.watch(whatsAppRefusedProvider)) {
+        return const [];
+      }
+      return repository.waiting.map((r) => _entry(repository, r)).toList();
+    });
+
+ConversationListEntry _entry(
+  WhatsAppRepository repository,
+  Map<String, dynamic> row,
+) => ConversationListEntry(
+  conversationId: '${ConversationListEntry.whatsAppPrefix}${row['id']}',
+  title: whatsAppName(row['name']?.toString() ?? 'WhatsApp'),
+  preview: switch (row['preview']?.toString().trim() ?? '') {
+    '' => WhatsAppHolder.of(row).label,
+    final preview => ChatFormatting.plain(preview),
+  },
+  date: whatsAppDate(row['last_at']) ?? DateTime.fromMillisecondsSinceEpoch(0),
+  unreadCount: repository.unread(row),
+  assigneeId: row['mine'] == true ? repository.owner : null,
+  phone: row['phone']?.toString(),
+  waiting: WhatsAppHolder.isWaiting(row),
+);

@@ -63,7 +63,11 @@ class ConversationListItemData {
     this.ticketState = InboxTicketState.none,
     this.assigneeName,
     this.whatsapp = false,
+    this.waitingSince,
   });
+
+  /// When the customer last wrote, while nobody answers them.
+  final DateTime? waitingSince;
 
   /// The conversation comes from WhatsApp, through Wattisend.
   final bool whatsapp;
@@ -114,6 +118,7 @@ class ConversationListItemData {
       id: entry.conversationId,
       peerRole: entry.peerRole,
       whatsapp: entry.isWhatsApp,
+      waitingSince: entry.waiting ? entry.date : null,
       kindLabel: entry.isWhatsApp
           ? 'WhatsApp'
           : showPeerRole

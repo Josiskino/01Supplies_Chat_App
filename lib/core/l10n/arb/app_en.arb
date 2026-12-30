@@ -85,6 +85,47 @@
       }
     }
   },
+  "waitingCustomers": "{count, plural, =1{One customer is waiting for the team} other{{count} customers are waiting for the team}}",
+  "@waitingCustomers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingMinutes": "{count} min",
+  "@waitingMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingHours": "{count} h",
+  "@waitingHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingDays": "{count} d",
+  "@waitingDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingSemantics": "Waiting for the team for {wait}",
+  "@waitingSemantics": {
+    "placeholders": {
+      "wait": {
+        "type": "String"
+      }
+    }
+  },
+  "waitingAnswer": "Reply",
   "callsWaitingQueue": "{count, plural, =1{1 call waiting} other{{count} calls waiting}}",
   "@callsWaitingQueue": {
     "placeholders": {

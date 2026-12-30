@@ -45,6 +45,16 @@ class WhatsAppHolder {
     );
   }
 
+  /// The assistant left this customer to the team and nobody took the
+  /// conversation. Only when Wattisend says so.
+  static bool isWaiting(Map<String, dynamic> data) {
+    final holder = data['holder'];
+    return data['mine'] != true &&
+        (holder is Map
+            ? holder['kind'] == WhatsAppHolderKind.waiting.name
+            : data['state'] == 'waiting_human');
+  }
+
   final WhatsAppHolderKind kind;
   final String? name;
   final bool canTakeOver;
