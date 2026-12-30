@@ -268,6 +268,7 @@ class WhatsAppRepository extends ChangeNotifier {
     stickers.forget();
     _data = WhatsAppSnapshot();
     _ringing = const [];
+    _waiting = const [];
     _loaded = false;
     _stale.clear();
     _queue.clear();
