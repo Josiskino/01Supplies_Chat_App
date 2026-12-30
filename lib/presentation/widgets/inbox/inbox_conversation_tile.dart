@@ -11,6 +11,7 @@ import '../../shared/models/conversation_view_data.dart';
 import '../../shared/models/inbox_source.dart';
 import 'conversation_title.dart';
 import 'inbox_avatar.dart';
+import 'waiting_customers.dart';
 import 'wattisend_mark.dart';
 
 /// Where a conversation row is displayed.
@@ -255,11 +256,16 @@ class _InboxConversationTileState extends State<InboxConversationTile> {
                         ),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text(
-                            data.timeLabel,
-                            style: timeStyle,
-                            maxLines: 1,
-                          ),
+                          child: data.waitingSince == null
+                              ? Text(
+                                  data.timeLabel,
+                                  style: timeStyle,
+                                  maxLines: 1,
+                                )
+                              : WaitingLabel(
+                                  since: data.waitingSince!,
+                                  style: timeStyle,
+                                ),
                         ),
                       ),
                       if (widget.showChevron) ...[

@@ -482,6 +482,42 @@ abstract class AppLocalizations {
   /// **'Attend depuis {duration}'**
   String incomingCallWaiting(String duration);
 
+  /// No description provided for @waitingCustomers.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Un client attend l’équipe} other{{count} clients attendent l’équipe}}'**
+  String waitingCustomers(int count);
+
+  /// No description provided for @waitingMinutes.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} min'**
+  String waitingMinutes(int count);
+
+  /// No description provided for @waitingHours.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} h'**
+  String waitingHours(int count);
+
+  /// No description provided for @waitingDays.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} j'**
+  String waitingDays(int count);
+
+  /// No description provided for @waitingSemantics.
+  ///
+  /// In fr, this message translates to:
+  /// **'Attend l’équipe depuis {wait}'**
+  String waitingSemantics(String wait);
+
+  /// No description provided for @waitingAnswer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Répondre'**
+  String get waitingAnswer;
+
   /// No description provided for @callsWaitingQueue.
   ///
   /// In fr, this message translates to:

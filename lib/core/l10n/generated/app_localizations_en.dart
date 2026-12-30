@@ -226,6 +226,40 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String waitingCustomers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count customers are waiting for the team',
+      one: 'One customer is waiting for the team',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String waitingMinutes(int count) {
+    return '$count min';
+  }
+
+  @override
+  String waitingHours(int count) {
+    return '$count h';
+  }
+
+  @override
+  String waitingDays(int count) {
+    return '$count d';
+  }
+
+  @override
+  String waitingSemantics(String wait) {
+    return 'Waiting for the team for $wait';
+  }
+
+  @override
+  String get waitingAnswer => 'Reply';
+
+  @override
   String callsWaitingQueue(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

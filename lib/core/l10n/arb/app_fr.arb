@@ -104,6 +104,47 @@
       }
     }
   },
+  "waitingCustomers": "{count, plural, =1{Un client attend l’équipe} other{{count} clients attendent l’équipe}}",
+  "@waitingCustomers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingMinutes": "{count} min",
+  "@waitingMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingHours": "{count} h",
+  "@waitingHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingDays": "{count} j",
+  "@waitingDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "waitingSemantics": "Attend l’équipe depuis {wait}",
+  "@waitingSemantics": {
+    "placeholders": {
+      "wait": {
+        "type": "String"
+      }
+    }
+  },
+  "waitingAnswer": "Répondre",
   "callsWaitingQueue": "{count, plural, =1{1 appel en attente} other{{count} appels en attente}}",
   "@callsWaitingQueue": {
     "placeholders": {
