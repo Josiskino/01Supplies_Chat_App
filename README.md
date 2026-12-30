@@ -171,6 +171,13 @@ même environnement.
   L'app affiche `holder`, `can_take_over` et `can_resume` sans rien déduire
   (`WhatsAppHolder`). Prendre la place de quelqu'un demande une confirmation
   et le droit de voir toute la ligne.
+- **Clients à reprendre.** Quand l'IA s'est retirée et que personne n'a pris la
+  main, une carte jaune reste épinglée au-dessus de la liste
+  (`WaitingCustomers`), l'attente la plus longue d'abord, quels que soient le
+  filtre, la recherche et les pages lues : la première page de Wattisend les
+  donne à part, sous `waiting`. Lire la conversation ne suffit pas, il faut la
+  prendre ou la rendre à l'IA. Dans la liste, la durée d'attente remplace
+  l'heure. Ce jaune ne dit rien d'autre dans l'app.
 - **Qui a écrit.** Comme dans la messagerie interne, chaque bulle de l'équipe
   porte le nom de l'agent, ou « IA Wattisend » ; le client ne le voit pas. Le nom
   se saisit dans Wattisend (Intégrations partenaires › Modifier). S'il manque,

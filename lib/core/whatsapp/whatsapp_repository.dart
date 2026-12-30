@@ -147,6 +147,18 @@ class WhatsAppRepository extends ChangeNotifier {
   List<WhatsAppRow> get calls => _data.calls;
   bool get hasMoreCalls => _data.nextCalls != null;
 
+  /// Customers the assistant left to the team and nobody took, the longest
+  /// wait first. They may be older than the pages already read.
+  List<WhatsAppRow> get waiting {
+    final known = {for (final row in _data.conversations) row['id']};
+    return [
+      ..._data.conversations.where(WhatsAppHolder.isWaiting),
+      ..._waiting.where((row) => !known.contains(row['id'])),
+    ]..sort((a, b) => _compare(a['last_at'], b['last_at']));
+  }
+
+  List<WhatsAppRow> _waiting = const [];
+
   /// A customer called and nobody answered.
   static bool isMissedCall(WhatsAppRow call) =>
       call['direction'] == 'inbound' &&
@@ -154,8 +166,10 @@ class WhatsAppRepository extends ChangeNotifier {
       call['state'] != 'declined';
 
   WhatsAppThreadSnapshot? thread(String id) => _data.threads[id];
-  WhatsAppRow? conversation(String id) =>
-      _data.conversations.where((row) => row['id'] == id).firstOrNull;
+  WhatsAppRow? conversation(String id) => _data.conversations
+      .followedBy(_waiting)
+      .where((row) => row['id'] == id)
+      .firstOrNull;
 
   /// The account cannot read this conversation any more.
   bool isClosed(String id) => _closed.contains(id);
@@ -349,6 +363,10 @@ class WhatsAppRepository extends ChangeNotifier {
     }
     if (older.isEmpty || !known) _data.next = next;
     _keepCalls(page['calls']);
+    // Absent from the answers of an earlier Wattisend.
+    _waiting = (page['waiting'] as List? ?? const [])
+        .cast<WhatsAppRow>()
+        .toList();
     _loaded = true;
     unawaited(_store.saveInbox(owner));
     _notify();

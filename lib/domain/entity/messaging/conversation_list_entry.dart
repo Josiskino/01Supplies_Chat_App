@@ -32,6 +32,7 @@ class ConversationListEntry {
     this.isGeneralSupport = false,
     this.isDirectCustomerSupport = false,
     this.phone,
+    this.waiting = false,
   });
 
   /// Marks the conversations that live in WhatsApp, in every place where a
@@ -39,6 +40,9 @@ class ConversationListEntry {
   static const whatsAppPrefix = 'wa:';
 
   bool get isWhatsApp => conversationId.startsWith(whatsAppPrefix);
+
+  /// The assistant no longer answers this WhatsApp customer, and nobody does.
+  final bool waiting;
 
   /// Number of a WhatsApp customer.
   final String? phone;

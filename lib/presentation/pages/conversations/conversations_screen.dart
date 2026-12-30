@@ -30,6 +30,7 @@ import '../../widgets/profile_photo/avatar_card.dart';
 import '../../widgets/common/platform_page.dart';
 import '../../widgets/common/platform_refresh.dart';
 import '../../widgets/inbox/conversation_pin.dart';
+import '../../widgets/inbox/waiting_customers.dart';
 import '../../widgets/search/custom_search_bar.dart';
 import '../call/widgets/support_callback_button.dart';
 import '../conversation_detail/contact_info_screen.dart';
@@ -446,6 +447,9 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
     final whatsAppOnly = widget.whatsAppOnly;
     final whatsApp = _whatsAppShown;
     final whatsAppEntries = ref.watch(whatsAppEntriesProvider);
+    final waiting = whatsApp
+        ? ref.watch(whatsAppWaitingProvider)
+        : const <ConversationListEntry>[];
     // One source answering is enough to show the list.
     final chatOnly = !whatsAppOnly && whatsAppEntries.isEmpty;
 
@@ -663,6 +667,22 @@ class _ConversationsScreenState extends ConsumerState<ConversationsScreen>
                   ],
                 ),
               ),
+              // Out of the scroll, the filters and the search: nobody answers
+              // these customers until somebody opens one.
+              if (waiting.isNotEmpty && !_isEditing)
+                PinnedHeaderSliver(
+                  child: WaitingCustomers(
+                    customers: [
+                      for (final entry in waiting)
+                        ConversationListItemData.fromEntry(
+                          entry,
+                          timeLabel: ChatDateFormatter.listLabel(entry.date),
+                          currentUserId: me,
+                        ),
+                    ],
+                    onOpen: _openConversation,
+                  ),
+                ),
               if (empty &&
                   repository?.hasContent != true &&
                   (whatsAppOnly ||
